@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false   # the agent can read files; no token belongs in .git/config
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
