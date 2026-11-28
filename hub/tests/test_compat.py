@@ -135,3 +135,12 @@ esac
     assert "sk-ant-oat01" not in out.stdout + out.stderr + log.read_text()      # never printed, never on a command line
     assert "secret set CLAUDE_CODE_OAUTH_TOKEN --repo me/open" in (run("--public", "me/open"), log.read_text())[1]
     assert "secret set CLAUDE_CODE_OAUTH_TOKEN --repo me/open" in (run("me/open", DEVTOLI_ONBOARD_SECRETS="public"), log.read_text())[1]
+
+    # an API key instead of the subscription token works the same way
+    out = run("me/closed", CLAUDE_CODE_OAUTH_TOKEN="", ANTHROPIC_API_KEY="sk-ant-api03-not-real-0000")
+    assert out.returncode == 0, out.stderr
+    assert [l for l in log.read_text().splitlines() if l.startswith("secret set")] == ["secret set ANTHROPIC_API_KEY --repo me/closed"]
+    assert "me/closed: ANTHROPIC_API_KEY new" in out.stdout and "sk-ant-api03" not in out.stdout + out.stderr + log.read_text()
+    # neither: a clear stop, nothing written
+    out = run("me/closed", CLAUDE_CODE_OAUTH_TOKEN="")
+    assert out.returncode == 1 and "No Claude credential found" in out.stderr and "secret set" not in log.read_text()

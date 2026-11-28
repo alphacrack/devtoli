@@ -23,6 +23,7 @@ if cmd == "label list":
     if (d / "gh-labels-ok").exists(): print("\\n".join(["story", "agent:spec", "spec:ready", "agent:build", "agent:pr", "agent:blocked"]))
 elif cmd == "secret list":
     if (d / "gh-secrets-ok").exists(): print("CLAUDE_CODE_OAUTH_TOKEN\\tUpdated 2026-10-20")
+    if (d / "gh-secrets-key").exists(): print("ANTHROPIC_API_KEY\\tUpdated 2026-11-28")
 elif cmd == "secret set":
     (d / f"gh-secret-{args[2]}").write_text(sys.stdin.read())
 elif cmd == "pr create":
@@ -53,7 +54,7 @@ def ws(tmp_path, origin, monkeypatch):
     gh = tmp_path / "gh"
     gh.write_text(FAKE_GH)
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-    for k in ("CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_PAT", "PHOENIX_ENDPOINT", "PHOENIX_API_KEY"):
+    for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "AGENT_GH_PAT", "PHOENIX_ENDPOINT", "PHOENIX_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     env = {"GH_FAKE_DIR": str(tmp_path), "ORIGIN_PATH": str(origin),
            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
@@ -225,7 +226,23 @@ async def test_health_claude_md_placeholders_and_missing_labels(ws):
     await ws.bootstrap("me/app", log)
     h = await ws.health("me/app")
     assert h["labels"]["ok"] is False and h["secrets"]["ok"] is False
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in h["secrets"]["detail"] and "ANTHROPIC_API_KEY" in h["secrets"]["detail"]
     assert h["claude_md"]["ok"] is False and "placeholder" in h["claude_md"]["detail"]
+
+
+async def test_health_accepts_an_api_key_as_the_claude_credential(ws, tmp_path):
+    await ws.bootstrap("me/app", log)
+    (tmp_path / "gh-secrets-key").touch()
+    h = await ws.health("me/app")
+    assert h["secrets"]["ok"] is True and h["secrets"]["detail"].startswith("ANTHROPIC_API_KEY set")
+
+
+async def test_bootstrap_copies_an_api_key_like_the_token(ws, tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-not-real")
+    ws.secrets_to_public = True  # whatever visibility the fake gh reports
+    await ws.bootstrap("me/app", log)
+    assert (tmp_path / "gh-secret-ANTHROPIC_API_KEY").read_text() == "sk-ant-api03-not-real"
+    assert not (tmp_path / "gh-secret-CLAUDE_CODE_OAUTH_TOKEN").exists()
 
 
 async def test_bootstrap_fills_claude_md_and_ci_name(ws):

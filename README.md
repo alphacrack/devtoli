@@ -85,7 +85,7 @@ Click **Onboard repo** (or the **Onboard** button next to a grey repo). The run 
 2. the six pipeline labels (`story`, `agent:spec`, `spec:ready`, `agent:build`, `agent:pr`, `agent:blocked`)
 3. `templates/repo/` copied in without overwriting anything you already have: the five workflows, `scripts/agent.sh`, the three prompts, `schemas/result.json`, `.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, the issue template
 4. stack detection (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Makefile`) fills the install / test / lint / build commands in `CLAUDE.md`, and the name of your existing CI workflow goes into `agent-ci-triage.yml`
-5. secrets from the hub's environment set on the repo with `gh secret set`: `CLAUDE_CODE_OAUTH_TOKEN`, `AGENT_GH_PAT`, `PHOENIX_ENDPOINT`, `PHOENIX_API_KEY` (whichever are set). **Only on private repos**: a public repo is skipped with a note, unless you start the hub with `DEVTOLI_ONBOARD_SECRETS=public` (`0` never writes secrets)
+5. secrets from the hub's environment set on the repo with `gh secret set`: the Claude credential (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or `ANTHROPIC_API_KEY`; either is enough), `AGENT_GH_PAT`, `PHOENIX_ENDPOINT`, `PHOENIX_API_KEY` (whichever are set). **Only on private repos**: a public repo is skipped with a note, unless you start the hub with `DEVTOLI_ONBOARD_SECRETS=public` (`0` never writes secrets)
 6. `openspec init`
 7. a commit on branch `devtoli/onboard`. **Nothing is pushed**: review the workflow files, push the branch, merge it.
 
@@ -93,7 +93,7 @@ The build step opens its pull request with `AGENT_GH_PAT` when the repo has it, 
 
 Then the health checklist tells you what is left: install the [Claude GitHub App](https://github.com/apps/claude) on the repo (cannot be verified with a PAT), fill in the rest of `CLAUDE.md`, push the onboarding branch. Re-check any time from the repo's dot.
 
-Secrets without pasting: `scripts/set-agent-secrets.sh` finds `CLAUDE_CODE_OAUTH_TOKEN` (environment, `.env`, or the `export` line in your shell profile) and sets it on the repos you name, or on every onboarded clone with `--all`; `--check` lists what each repo has, `--dry-run` writes nothing, `--verify` proves the token with one tiny `claude -p` call first. Public repos are skipped unless you add `--public`. Values travel on stdin, never on a command line. Run it again after `claude setup-token` to rotate.
+Secrets without pasting: `scripts/set-agent-secrets.sh` finds `CLAUDE_CODE_OAUTH_TOKEN` and/or `ANTHROPIC_API_KEY` (environment, `.env`, or the `export` line in your shell profile) and sets whichever you have on the repos you name, or on every onboarded clone with `--all`; `--check` lists what each repo has, `--dry-run` writes nothing, `--verify` proves each credential with one tiny `claude -p` call first. Public repos are skipped unless you add `--public`. Values travel on stdin, never on a command line. Run it again after `claude setup-token` (or with a new key) to rotate.
 
 ```bash
 scripts/set-agent-secrets.sh --verify acme/my-app      # or --all

@@ -21,6 +21,7 @@ First public release.
 - Services: gateway, core, jobs and voice run under a supervisor, with blue/green rollouts and a reload that restarts nothing.
 - `devtolictl`: a control CLI for the cockpit, for use from a terminal or by the assistant.
 - Demo mode: the whole cockpit on fake data, with no tokens. The assistant gives scripted chat replies there.
+- Either Claude credential in CI: a subscription token (`CLAUDE_CODE_OAUTH_TOKEN`) or an `ANTHROPIC_API_KEY`, for the workflows, onboarding, the readiness check and `scripts/set-agent-secrets.sh`.
 - Pipeline feedback on the issue: when a run stops, the issue says why and what to do next, including when GitHub refuses to let the workflow open the pull request.
 
 ### Security

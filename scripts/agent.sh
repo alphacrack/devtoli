@@ -6,6 +6,7 @@
 #   scripts/agent.sh triage <run-id>            explain a failed Actions run (read-only)
 #
 # Auth: your Claude login (interactive machine), or in CI the CLAUDE_CODE_OAUTH_TOKEN secret from `claude setup-token`
+#       or an ANTHROPIC_API_KEY secret (either is enough)
 # (your own subscription, your own repos) or ANTHROPIC_API_KEY (teams). Never pass --bare: it ignores subscription credentials.
 #
 # Env (all optional): REPO=owner/name (default: current gh repo), AGENT_MODEL, AGENT_MAX_TURNS (default 40),
