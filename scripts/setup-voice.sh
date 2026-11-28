@@ -8,8 +8,9 @@
 # Models go to $DEVTOLI_MODELS_DIR (default ~/devtoli/models). The hub picks the largest ggml-*.bin there, or
 # DEVTOLI_WHISPER_MODEL. Change the voice with DEVTOLI_SAY_VOICE (see `say -v '?'`).
 set -euo pipefail
-# ~/devtoli, or an existing ~/devhub from before the rename
-DEVTOLI_HOME="${DEVTOLI_HOME:-$([ -d "$HOME/devhub" ] && [ ! -e "$HOME/devtoli" ] && echo "$HOME/devhub" || echo "$HOME/devtoli")}"
+# ~/devtoli, or ~/.devtoli when ~/devtoli is the source checkout, or an existing ~/devhub from before the rename
+# (the same rule as home() in hub/app/paths.py)
+DEVTOLI_HOME="${DEVTOLI_HOME:-$(d="$HOME/devtoli"; [ -f "$d/hub/app/paths.py" ] && d="$HOME/.devtoli"; [ -d "$HOME/devhub" ] && [ ! -e "$d" ] && echo "$HOME/devhub" || echo "$d")}"
 MODELS="${DEVTOLI_MODELS_DIR:-${DEVHUB_MODELS_DIR:-$DEVTOLI_HOME/models}}"
 HF="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
 

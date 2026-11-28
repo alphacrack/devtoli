@@ -18,6 +18,10 @@ __pycache__/
 *.db-wal
 *.sqlite*
 .agent/
+# the cockpit's own folders, if DEVTOLI_HOME ever points at this checkout
+/data/
+/run/
+/repos/
 
 # editors and OS
 .DS_Store

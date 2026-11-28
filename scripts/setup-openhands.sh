@@ -9,8 +9,9 @@
 # (a Claude subscription login cannot be used by third-party agents; an Anthropic API key or any other provider can).
 set -euo pipefail
 
-# ~/devtoli, or an existing ~/devhub from before the rename
-DEVTOLI_HOME="${DEVTOLI_HOME:-$([ -d "$HOME/devhub" ] && [ ! -e "$HOME/devtoli" ] && echo "$HOME/devhub" || echo "$HOME/devtoli")}"
+# ~/devtoli, or ~/.devtoli when ~/devtoli is the source checkout, or an existing ~/devhub from before the rename
+# (the same rule as home() in hub/app/paths.py)
+DEVTOLI_HOME="${DEVTOLI_HOME:-$(d="$HOME/devtoli"; [ -f "$d/hub/app/paths.py" ] && d="$HOME/.devtoli"; [ -d "$HOME/devhub" ] && [ ! -e "$d" ] && echo "$HOME/devhub" || echo "$d")}"
 OH_DIR="${DEVTOLI_OPENHANDS_DIR:-${DEVHUB_OPENHANDS_DIR:-$DEVTOLI_HOME/openhands}}"
 VENV="$OH_DIR/.venv"
 PY="${DEVTOLI_OPENHANDS_PYTHON:-$VENV/bin/python}"
