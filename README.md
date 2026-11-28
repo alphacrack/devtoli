@@ -51,6 +51,8 @@ scripts/devtoli up              # gateway on :8080 + core + jobs + voice
 scripts/devtoli status          # also: logs jobs -f · rollout <service> · down
 ```
 
+The cockpit keeps its data (database, logs, memory, the clones of your repos) in `~/devtoli`, or in `~/.devtoli` when `~/devtoli` is this checkout itself; set `DEVTOLI_HOME` to put it elsewhere.
+
 Live data needs a GitHub token: a fine-grained `GITHUB_TOKEN` in `.env` (Issues and Pull requests read/write, Contents read/write, Actions read), optionally narrowed with `GITHUB_REPOS` or `GITHUB_OWNER`, or just `gh auth login`. It runs as a few local services under one supervisor, so an improvement to one part never restarts the rest (see [section 11](#11-services-rollouts-no-restarts)).
 
 In Docker (one container, single process; good for a look, less convenient for local agent runs):

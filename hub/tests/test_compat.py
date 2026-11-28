@@ -49,6 +49,39 @@ def test_an_existing_home_directory_and_database_are_kept(tmp_path, monkeypatch)
     assert paths.home() == tmp_path / "elsewhere" and paths.setting_dir("DATA", "data") == tmp_path / "custom"
 
 
+def test_a_checkout_cloned_to_the_home_folder_is_not_the_data_folder(tmp_path, monkeypatch):
+    """`git clone …/devtoli` in ~ makes ~/devtoli the source tree; data and onboarded clones go to ~/.devtoli instead."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("DEVTOLI_HOME", raising=False)
+    (tmp_path / "devtoli" / "hub" / "app").mkdir(parents=True)
+    (tmp_path / "devtoli" / "hub" / "app" / "paths.py").touch()
+    assert paths.home() == tmp_path / ".devtoli"
+    (tmp_path / "devhub").mkdir()
+    assert paths.home() == tmp_path / "devhub"                       # an install from before the rename still wins
+    (tmp_path / ".devtoli").mkdir()
+    assert paths.home() == tmp_path / ".devtoli"
+    # the shell scripts repeat the rule: they must agree with paths.home() in every case
+    for script in ("set-agent-secrets.sh", "setup-voice.sh", "setup-openhands.sh"):
+        line = next(l for l in (ROOT / "scripts" / script).read_text().splitlines() if l.startswith('DEVTOLI_HOME="'))
+        for case in ("checkout", "checkout+devhub", "plain", "plain+devhub"):
+            h = tmp_path / script / case
+            (h / "devtoli").mkdir(parents=True)
+            if case.startswith("checkout"):
+                (h / "devtoli" / "hub" / "app").mkdir(parents=True)
+                (h / "devtoli" / "hub" / "app" / "paths.py").touch()
+            if case.endswith("+devhub"):
+                (h / "devhub").mkdir()
+            if case == "plain+devhub":
+                (h / "devtoli").rmdir()
+            monkeypatch.setenv("HOME", str(h))
+            out = subprocess.run(["bash", "-c", line + '\necho "$DEVTOLI_HOME"'], capture_output=True, text=True,
+                                 env={"HOME": str(h), "PATH": os.environ["PATH"]})
+            assert out.stdout.strip() == str(paths.home()), (script, case)
+    # git never sees the runtime folders, whatever DEVTOLI_HOME points at
+    ignored = (ROOT / ".gitignore").read_text().split()
+    assert {"/data/", "/run/", "/repos/"} <= set(ignored)
+
+
 def test_the_former_token_header_is_still_accepted(monkeypatch, tmp_path):
     from app import main
     from app.claude_cli import ChatThreads

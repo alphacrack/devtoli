@@ -22,12 +22,23 @@ def mirror_env(env: MutableMapping[str, str] | None = None) -> None:
             env[new] = env[key]
 
 
+def is_checkout(path: Path) -> bool:
+    """True when `path` is a copy of devtoli's source (what `git clone …/devtoli` in the home folder makes)."""
+    return (path / "hub" / "app" / "paths.py").is_file()
+
+
 def home() -> Path:
-    """DEVTOLI_HOME, else ~/devtoli; a ~/devhub from before the rename is kept while there is no ~/devtoli."""
+    """DEVTOLI_HOME, else ~/devtoli; a ~/devhub from before the rename is kept while there is no ~/devtoli.
+
+    When ~/devtoli is the source checkout itself, the data goes to ~/.devtoli instead: runtime files and the clones of
+    onboarded repos must not live inside devtoli's own git tree (agents there would also load its CLAUDE.md).
+    scripts/set-agent-secrets.sh, setup-voice.sh and setup-openhands.sh repeat this rule in bash."""
     explicit = os.environ.get("DEVTOLI_HOME")
     if explicit:
         return Path(explicit).expanduser()
     new, old = Path("~/devtoli").expanduser(), Path("~/devhub").expanduser()
+    if is_checkout(new):
+        new = Path("~/.devtoli").expanduser()
     return old if old.is_dir() and not new.exists() else new
 
 

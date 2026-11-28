@@ -19,8 +19,9 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# ~/devtoli, or an existing ~/devhub from before the rename
-DEVTOLI_HOME="${DEVTOLI_HOME:-$([ -d "$HOME/devhub" ] && [ ! -e "$HOME/devtoli" ] && echo "$HOME/devhub" || echo "$HOME/devtoli")}"
+# ~/devtoli, or ~/.devtoli when ~/devtoli is the source checkout, or an existing ~/devhub from before the rename
+# (the same rule as home() in hub/app/paths.py)
+DEVTOLI_HOME="${DEVTOLI_HOME:-$(d="$HOME/devtoli"; [ -f "$d/hub/app/paths.py" ] && d="$HOME/.devtoli"; [ -d "$HOME/devhub" ] && [ ! -e "$d" ] && echo "$HOME/devhub" || echo "$d")}"
 WORKSPACE="${DEVTOLI_WORKSPACE:-${DEVHUB_WORKSPACE:-$DEVTOLI_HOME/repos}}"
 CLAUDE_NAMES=(CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY)
 NAMES=("${CLAUDE_NAMES[@]}" AGENT_GH_PAT PHOENIX_ENDPOINT PHOENIX_API_KEY)
