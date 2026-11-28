@@ -40,7 +40,7 @@ jobs:
       ISSUE_TITLE: ${{ github.event.issue.title }}
       AGENT_MAX_TURNS: "30"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false   # the agent can read files; no token belongs in .git/config
 
