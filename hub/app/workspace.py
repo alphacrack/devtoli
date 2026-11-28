@@ -18,7 +18,9 @@ Log = Callable[[str], Awaitable[None]]
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 LABELS = ["story", "agent:spec", "spec:ready", "agent:build", "agent:pr", "agent:blocked"]
 WORKFLOWS = ["agent-spec.yml", "agent-build.yml", "agent-ci-triage.yml", "agent-publish.yml", "claude.yml", "claude-review.yml"]
-SECRET_NAMES = ["CLAUDE_CODE_OAUTH_TOKEN", "AGENT_GH_PAT", "PHOENIX_ENDPOINT", "PHOENIX_API_KEY"]
+# The Claude credential is either the subscription token or an API key; the workflows accept both.
+CLAUDE_SECRETS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]
+SECRET_NAMES = [*CLAUDE_SECRETS, "AGENT_GH_PAT", "PHOENIX_ENDPOINT", "PHOENIX_API_KEY"]
 PATCH_LIMIT = 200_000
 
 
@@ -376,7 +378,7 @@ class Workspace:
                 else:
                     await log(f"secret {name} not in env: skipped")
         else:
-            await log("secrets skipped (DEVTOLI_ONBOARD_SECRETS=0): set CLAUDE_CODE_OAUTH_TOKEN on the repo yourself, e.g. gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo " + full_name)
+            await log("secrets skipped (DEVTOLI_ONBOARD_SECRETS=0): set CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY) on the repo yourself, e.g. gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo " + full_name)
 
         if self.openspec and not (path / "openspec").exists():
             if shutil.which(self.npx_bin):
@@ -446,11 +448,13 @@ class Workspace:
 
         code, out, _ = await self._run(self._gh("secret", "list", "--repo", full_name), check=False, timeout=60)
         names = {l.split()[0] for l in out.splitlines() if l.strip()} if code == 0 else set()
-        has_oauth = "CLAUDE_CODE_OAUTH_TOKEN" in names
-        detail = "CLAUDE_CODE_OAUTH_TOKEN set" if has_oauth else "CLAUDE_CODE_OAUTH_TOKEN missing (claude setup-token, then onboard again with it in the hub env)"
+        claude = [n for n in CLAUDE_SECRETS if n in names]
+        detail = (" and ".join(claude) + " set") if claude else (
+            "no Claude credential: CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) or ANTHROPIC_API_KEY, "
+            "then onboard again with it in the hub env, or run scripts/set-agent-secrets.sh")
         if "AGENT_GH_PAT" not in names:
             detail += "; AGENT_GH_PAT missing: agent PRs will not trigger CI"
-        h["secrets"] = {"ok": has_oauth, "detail": detail}
+        h["secrets"] = {"ok": bool(claude), "detail": detail}
 
         h["claude_app"] = {"ok": None, "detail": "cannot verify with a PAT; install https://github.com/apps/claude on the repo"}
 
