@@ -1,0 +1,66 @@
+# Optional local path: the same story → spec → approve → build → PR flow, run on your machine with
+# Microsoft Conductor so you get approval gates and a live graph (conductor run ... --web) instead of labels.
+# Every model call happens inside `scripts/agent.sh` (headless Claude Code on your Max login), so Conductor's own
+# provider is never used by these steps; the runtime block is required by the schema.
+#
+#   cd <your-repo> && conductor run ../devtoli/conductor/story-to-pr.yaml -i issue=42 --web
+#
+# Verify the syntax against docs/workflow-syntax.md in github.com/microsoft/conductor before relying on it:
+# the script-step output handling and `input` block were not tested here.
+workflow:
+  name: story-to-pr
+  entry_point: spec
+  runtime:
+    provider: copilot
+  limits:
+    max_iterations: 10
+
+agents:
+  - name: spec
+    type: script
+    command: "scripts/agent.sh spec {{ workflow.input.issue }}"
+    routes:
+      - to: spec_gate
+
+  - name: spec_gate
+    type: human_gate
+    options:
+      - name: approve
+        description: "The proposal is right; implement it"
+      - name: redo
+        description: "Change the proposal (edit the issue first), then run spec again"
+      - name: reject
+        description: "Stop here"
+    routes:
+      - to: build
+        when: "{{ spec_gate.choice == 'approve' }}"
+      - to: spec
+        when: "{{ spec_gate.choice == 'redo' }}"
+      - to: $end
+
+  - name: build
+    type: script
+    command: "scripts/agent.sh build {{ workflow.input.issue }}"
+    routes:
+      - to: pr_gate
+
+  - name: pr_gate
+    type: human_gate
+    options:
+      - name: open_pr
+        description: "Push the branch and open the pull request"
+      - name: stop
+        description: "Keep the branch local; stop"
+    routes:
+      - to: open_pr
+        when: "{{ pr_gate.choice == 'open_pr' }}"
+      - to: $end
+
+  - name: open_pr
+    type: script
+    command: >
+      git push -u origin HEAD &&
+      gh pr create --fill --body "Closes #{{ workflow.input.issue }}" &&
+      gh issue edit {{ workflow.input.issue }} --add-label agent:pr
+    routes:
+      - to: $end

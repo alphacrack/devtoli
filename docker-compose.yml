@@ -1,0 +1,36 @@
+# docker compose up -d --build          the cockpit on http://localhost:8080 (demo data until .env has a GITHUB_TOKEN)
+# docker compose --profile tracing up   also Phoenix for agent traces on http://localhost:6006
+# For local agent runs next to your editor, run it natively instead: ./install.sh && scripts/devtoli up (see README).
+services:
+  hub:
+    build:
+      context: .
+      dockerfile: hub/Dockerfile
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"   # localhost only; never publish this port without an authenticating proxy in front
+    volumes:
+      - devtoli-data:/srv/data      # database, memory, run events
+      - devtoli-repos:/srv/repos    # clones and worktrees
+      - hub-chat:/srv/chat         # where the assistant and its workers run
+    restart: unless-stopped
+
+  # Optional agent observability (Arize Phoenix, Elastic License 2.0). Claude Code sends traces here through the Arize
+  # tracing plugin (README "Traces").
+  phoenix:
+    profiles: ["tracing"]
+    image: arizephoenix/phoenix:latest
+    ports:
+      - "127.0.0.1:6006:6006"   # UI + OTLP/HTTP
+      - "127.0.0.1:4317:4317"   # OTLP/gRPC
+    volumes:
+      - phoenix-data:/mnt/data
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+    restart: unless-stopped
+
+volumes:
+  phoenix-data:
+  devtoli-data:
+  devtoli-repos:
+  hub-chat:

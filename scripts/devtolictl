@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Operate the devtoli cockpit from a terminal or from the chat/voice assistant. Needs the hub running.
+   devtolictl --help      DEVTOLI_URL (default http://127.0.0.1:8080)   DEVTOLI_TOKEN (when the hub has one)"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hub"))
+from app.ctl import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

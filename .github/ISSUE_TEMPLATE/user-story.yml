@@ -1,0 +1,36 @@
+name: User story
+description: A story the agent can pick up. Good acceptance criteria = a spec the agent can test against.
+labels: ["story"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: Story
+      description: As a <who>, I want <what>, so that <why>.
+      placeholder: As an operator, I want failed deploys to page me, so that I don't find out from users.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: One per line, each checkable by a test. Given/When/Then works well.
+      value: |
+        - [ ] Given … when … then …
+        - [ ] Given … when … then …
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
+      description: What the agent must not touch or change.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes for the agent
+      description: Files to look at, constraints, related issues, links to designs.
+  - type: markdown
+    attributes:
+      value: |
+        **Next:** add the label `agent:spec` (or tell Hermes "spec this") and the agent will post a proposal for your approval.

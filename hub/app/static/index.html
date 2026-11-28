@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>devtoli</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark">◆</span> devtoli <span id="scope" class="scope"></span></div>
+    <div class="top-actions">
+      <button id="btn-launch" class="primary" title="Start headless Claude Code on a repo (L)">▶ Launch agent</button>
+      <button id="btn-delegate" class="ghost" title="Write a story and route it to the pipeline or a local run (D)">＋ Delegate task</button>
+      <button id="btn-onboard" class="ghost" title="Clone and wire a repo into the pipeline (O)">⤓ Onboard repo</button>
+      <button id="btn-palette" class="ghost kbd" title="Command palette">⌘K</button>
+    </div>
+    <div class="top-right">
+      <span id="runner-state" class="badge" title="Local runner"></span>
+      <span id="mode" class="badge"></span>
+      <span id="perm-mode" class="badge danger hidden" title="Every agent, worker and the assistant runs with no permission checks (DEVTOLI_AGENT_PERMISSIONS=god). Set it to guarded to restore the allow and deny lists.">god mode</span>
+      <button id="refresh" class="ghost" title="Refresh">↻</button>
+    </div>
+  </header>
+
+  <section id="inbox" class="inbox">
+    <span class="inbox-label">Needs you</span>
+    <div id="inbox-items" class="inbox-items"><span class="muted">loading…</span></div>
+  </section>
+
+  <main class="layout">
+    <aside class="rail">
+      <div class="panel-head"><h2>Repos</h2><span id="repo-count" class="count"></span></div>
+      <ul id="repos" class="repos"></ul>
+      <div class="rail-foot">
+        <span class="legend"><i class="dot green"></i> ready</span>
+        <span class="legend"><i class="dot amber"></i> needs setup</span>
+        <span class="legend"><i class="dot grey"></i> not onboarded</span>
+      </div>
+    </aside>
+
+    <section class="center">
+      <nav class="tabs">
+        <button class="tab active" data-tab="pipeline">Pipeline</button>
+        <button class="tab" data-tab="runs">Runs <span id="runs-badge" class="tab-badge"></span></button>
+        <button class="tab" data-tab="prs">PRs &amp; CI</button>
+        <button class="tab" data-tab="world">World</button>
+        <span id="filter" class="filter"></span>
+      </nav>
+
+      <div id="tab-pipeline" class="tabpane active">
+        <div class="panel">
+          <div class="panel-head"><h2>Agent pipeline</h2><span id="pipe-count" class="count"></span></div>
+          <div class="pipeline">
+            <div class="col" data-stage="spec"><h3>Writing spec</h3><ul></ul></div>
+            <div class="col hot" data-stage="ready"><h3>Approve?</h3><ul></ul></div>
+            <div class="col" data-stage="build"><h3>Building</h3><ul></ul></div>
+            <div class="col" data-stage="pr"><h3>PR open</h3><ul></ul></div>
+            <div class="col warn" data-stage="blocked"><h3>Blocked</h3><ul></ul></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Stories not started</h2><span id="backlog-count" class="count"></span></div>
+          <ul id="backlog" class="list"></ul>
+        </div>
+      </div>
+
+      <div id="tab-runs" class="tabpane">
+        <div class="panel">
+          <div class="panel-head"><h2>Runs</h2><span id="run-total" class="count"></span></div>
+          <table class="runs-table">
+            <thead><tr><th></th><th>Repo</th><th>Title</th><th>Mode</th><th>Model</th><th>Cost</th><th>Time</th><th>Started</th></tr></thead>
+            <tbody id="runs-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-prs" class="tabpane">
+        <div class="grid2">
+          <div class="panel">
+            <div class="panel-head"><h2>Pull requests</h2><span id="pr-count" class="count"></span></div>
+            <ul id="prs" class="list"></ul>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Actions runs</h2><span id="ci-count" class="count"></span></div>
+            <ul id="ci" class="list"></ul>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-world" class="tabpane">
+        <div id="world" class="world">
+          <div class="world-tip hidden"></div>
+          <div class="world-legend"><span><i style="background:#3fb68b"></i> running / done</span><span><i style="background:#e8a15a"></i> queued</span><span><i style="background:#f2867e"></i> failed</span><span><i style="background:#e9c96a"></i> blocked</span><span><i style="background:#9a9ea6"></i> stopped</span><span class="muted">drag to orbit · wheel to zoom · click a person to open the run</span></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section id="console" class="console hidden">
+        <div class="console-head">
+          <div class="console-title">
+            <span id="c-status" class="pill"></span>
+            <span id="c-title" class="t"></span>
+            <div id="c-sub" class="sub"></div>
+          </div>
+          <div class="console-actions">
+            <button id="c-stop" class="small danger">■ Stop</button>
+            <button id="c-diff" class="small">Diff</button>
+            <button id="c-pr" class="small">Open PR</button>
+            <a id="c-prlink" class="small link" target="_blank" rel="noopener">PR ↗</a>
+            <button id="c-remove" class="small" title="Remove the worktree (keeps the record)">🗑</button>
+            <button id="c-close" class="small" title="Close console">✕</button>
+          </div>
+        </div>
+        <div id="c-stream" class="stream"></div>
+        <form id="c-compose" class="composer">
+          <input id="c-input" autocomplete="off" placeholder="Follow up in this session…">
+          <button class="send" type="submit">Send</button>
+        </form>
+      </section>
+
+      <section id="assistant" class="assistant">
+        <div class="panel-head"><h2>Assistant</h2><span><button id="chat-new" class="small" title="Forget this conversation and start a new one">new chat</button> <span id="chat-state" class="count">claude -p</span></span></div>
+        <div class="voice-bar">
+          <button id="v-talk" class="small" title="Click to toggle listening; hold (or hold Space) to talk">🎙 Talk</button>
+          <label class="tog" title="Keep listening; silence ends your sentence; speaking over a reply stops it"><input type="checkbox" id="v-handsfree"> hands-free</label>
+          <label class="tog" title="Speak run results, new specs and failures"><input type="checkbox" id="v-announce"> announce</label>
+          <label class="tog" title="Hands-free: only react when you address the assistant by name"><input type="checkbox" id="v-requirename"> say "Dev" first</label>
+          <span id="v-state" class="pill">off</span>
+          <i id="v-meter" class="meter" title="mic level"></i>
+        </div>
+        <div id="log" class="log">
+          <div class="msg bot">Ask about your stories, PRs or runs, or steer the agent.
+            <div class="hints">
+              <button class="hint">What is waiting on me?</button>
+              <button class="hint">Why did the last CI run fail?</button>
+              <button class="hint">Summarise the open PRs</button>
+            </div>
+          </div>
+        </div>
+        <form id="chat" class="composer">
+          <input id="input" autocomplete="off" placeholder="Ask devtoli…">
+          <button class="send" type="submit">Send</button>
+        </form>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Launch agent -->
+  <dialog id="dlg-launch" class="dlg">
+    <form method="dialog" id="form-launch">
+      <h2>Launch agent</h2>
+      <label>Repo <select name="repo" required></select></label>
+      <label>Task <textarea name="prompt" rows="5" required placeholder="What should the agent do? Be concrete: files, behaviour, how to verify."></textarea></label>
+      <fieldset class="radios">
+        <legend>Where</legend>
+        <label><input type="radio" name="mode" value="worktree" checked> <b>Worktree</b> <span class="muted">isolated branch, diff + PR from the console</span></label>
+        <label><input type="radio" name="mode" value="local"> <b>Checkout</b> <span class="muted">runs in the clone as it is</span></label>
+        <label><input type="radio" name="mode" value="github"> <b>GitHub pipeline</b> <span class="muted">creates a story + agent:spec; runs in Actions</span></label>
+      </fieldset>
+      <details class="advanced"><summary>Model, effort, permissions, limits</summary>
+        <div class="grid-fields">
+          <label>Model <select name="model"><option value="">Claude Code default</option><option value="claude-opus-5-5">claude-opus-5-5</option><option value="claude-sonnet-5-5">claude-sonnet-5-5</option><option value="claude-haiku-5-5">claude-haiku-5-5</option></select></label>
+          <label>Effort <select name="effort"><option value="">default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select></label>
+          <label>Engine <select name="engine"><option value="" selected>cockpit default</option><option value="claude">Claude Code</option><option value="openhands">OpenHands (needs LLM_API_KEY)</option></select></label>
+          <label>Permissions <select name="permission_mode"><option value="acceptEdits" selected>acceptEdits (edit files, tests from settings)</option><option value="auto">auto</option><option value="plan">plan (read-only)</option><option value="dontAsk">dontAsk (deny prompts)</option></select></label>
+          <label>Max turns <input name="max_turns" type="number" min="1" max="500" value="40"></label>
+          <label>Budget USD <input name="budget_usd" type="number" min="0" step="0.5" placeholder="no cap"></label>
+        </div>
+        <p id="perm-warn" class="warn-note hidden"></p>
+      </details>
+      <div class="dlg-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" value="ok">Launch ⌘⏎</button></div>
+      <p id="launch-err" class="err"></p>
+    </form>
+  </dialog>
+
+  <!-- Delegate task -->
+  <dialog id="dlg-delegate" class="dlg">
+    <form method="dialog" id="form-delegate">
+      <h2>Delegate a task</h2>
+      <div class="grid-fields">
+        <label>Repo <select name="repo" required></select></label>
+        <label>Title <input name="title" required placeholder="Short, imperative: Add --json flag to scan"></label>
+      </div>
+      <label>Story <textarea name="story" rows="2" placeholder="As a <who>, I want <what>, so that <why>."></textarea></label>
+      <label>Acceptance criteria <span class="muted">one per line, each checkable by a test</span>
+        <textarea name="acceptance" rows="3" placeholder="Given … when … then …&#10;Given … when … then …"></textarea></label>
+      <div class="grid-fields">
+        <label>Out of scope <input name="out_of_scope" placeholder="What the agent must not touch"></label>
+        <label>Notes for the agent <input name="notes" placeholder="Files, constraints, related issues"></label>
+      </div>
+      <fieldset class="radios">
+        <legend>Route</legend>
+        <label><input type="radio" name="route" value="github" checked> <b>GitHub pipeline</b> <span class="muted">issue + agent:spec → you approve the spec → PR (survives closing the laptop)</span></label>
+        <label><input type="radio" name="route" value="local"> <b>Run now, locally</b> <span class="muted">worktree run with the story as the prompt</span></label>
+      </fieldset>
+      <div class="dlg-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" value="ok">Delegate ⌘⏎</button></div>
+      <p id="delegate-err" class="err"></p>
+    </form>
+  </dialog>
+
+  <!-- Onboard repo -->
+  <dialog id="dlg-onboard" class="dlg">
+    <form method="dialog" id="form-onboard">
+      <h2>Onboard a repo</h2>
+      <label>Repo <input name="repo" list="repo-options" required placeholder="owner/name"></label>
+      <datalist id="repo-options"></datalist>
+      <p class="muted">Clones into <code id="onboard-path"></code>, creates the six pipeline labels, adds the workflows, <code>scripts/agent.sh</code>, prompts and <code>CLAUDE.md</code> (existing files are kept), detects the stack to fill the test command and the CI workflow name, sets secrets from the hub environment, runs <code>openspec init</code>, and commits on branch <code>devtoli/onboard</code>. Nothing is pushed.</p>
+      <div class="dlg-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" value="ok">Onboard ⌘⏎</button></div>
+      <p id="onboard-err" class="err"></p>
+    </form>
+  </dialog>
+
+  <!-- Issue / spec drawer -->
+  <dialog id="dlg-issue" class="dlg wide">
+    <div class="issue-head"><h2 id="i-title"></h2><button class="small" data-close>✕</button></div>
+    <div id="i-meta" class="sub"></div>
+    <div id="i-body" class="md"></div>
+    <h3>Comments</h3>
+    <div id="i-comments"></div>
+    <div class="dlg-actions" id="i-actions"></div>
+  </dialog>
+
+  <!-- Diff -->
+  <dialog id="dlg-diff" class="dlg wide">
+    <div class="issue-head"><h2>Diff <span id="d-base" class="muted"></span></h2><button class="small" data-close>✕</button></div>
+    <pre id="d-stat" class="stat"></pre>
+    <pre id="d-patch" class="patch"></pre>
+  </dialog>
+
+  <!-- Open PR -->
+  <dialog id="dlg-pr" class="dlg">
+    <form method="dialog" id="form-pr">
+      <h2>Open a pull request</h2>
+      <p class="muted">Commits anything uncommitted in the worktree, pushes the branch and opens the PR with <code>gh</code>.</p>
+      <label>Title <input name="title" required></label>
+      <label>Description <textarea name="body" rows="6"></textarea></label>
+      <div class="dlg-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="primary" value="ok">Push &amp; open PR ⌘⏎</button></div>
+      <p id="pr-err" class="err"></p>
+    </form>
+  </dialog>
+
+  <!-- Command palette -->
+  <dialog id="dlg-palette" class="palette">
+    <input id="pal-input" placeholder="Type a command, repo, run or issue…" autocomplete="off">
+    <ul id="pal-list"></ul>
+  </dialog>
+
+  <div id="toasts" class="toasts"></div>
+  <script type="importmap">{"imports": {"three": "/static/vendor/three/three.module.js"}}</script>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

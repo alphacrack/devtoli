@@ -1,0 +1,219 @@
+# Publishes what the agent workflows produced: the proposal, the pull request, the CI explanation.
+#
+# This is the only pipeline workflow that can write, and it executes nothing an agent produced. It starts when
+# "Agent · spec", "Agent · build" or "Agent · CI triage" has finished, always runs the default branch's copy of this
+# file (that is how `workflow_run` works), and reads that run's artifact as data: result.json, the files of one
+# OpenSpec change, or a git bundle of commits. Publishing has a file of its own for a reason: GitHub hands a runner the
+# secrets its workflow file mentions, so the ones named here never reach a runner that an agent ran on.
+#
+# Set the AGENT_GH_PAT secret (fine-grained PAT: contents, pull requests, issues — read/write) so the PR is opened,
+# and later commits to an open PR are pushed, by *you*: what the default GITHUB_TOKEN opens or pushes does not trigger
+# CI or the review workflow. Spec branches and the first push of a build use the default token (no CI run for those).
+name: Agent · publish
+run-name: publish (${{ github.event.workflow_run.name }})
+
+on:
+  workflow_run:
+    workflows: ["Agent · spec", "Agent · build", "Agent · CI triage"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  publish:
+    # the agent workflows also start, and skip their job, for every other label
+    if: github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: read
+    env:
+      REPO: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true   # no artifact = the agent's run died; the next step says so on the issue
+        with:
+          name: agent-result
+          path: ${{ runner.temp }}/in
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # Everything under $RUNNER_TEMP/in was produced next to an agent: it is read as data, cut to size, and never
+      # executed. Which issue (or CI run) this is about comes from the run's title, which GitHub sets from the agent
+      # workflow's `run-name` before any agent starts.
+      - name: Publish
+        env:
+          PR_TOKEN: ${{ secrets.AGENT_GH_PAT || github.token }}
+        run: |
+          in="$RUNNER_TEMP/in"; result="$in/result.json"; note="$RUNNER_TEMP/note.md"
+          title=$(gh run view "$RUN" --json displayTitle --jq .displayTitle)
+          if [[ "$title" =~ ^agent:(spec|build)\ \#([0-9]+)$ ]]; then
+            kind="${BASH_REMATCH[1]}"; ISSUE="${BASH_REMATCH[2]}"
+          elif [[ "$title" =~ ^triage\ of\ run\ ([0-9]+)$ ]]; then
+            kind=triage; CI_RUN="${BASH_REMATCH[1]}"
+          else
+            echo "This run was not started for the pipeline; nothing to publish."; exit 0
+          fi
+          have_result() { [ "$CONCLUSION" = "success" ] && [ -s "$result" ] && jq -e '.status | strings' "$result" >/dev/null 2>&1; }
+          summary() { jq -r '(.summary // "") | tostring | .[0:4000]' "$result"; }
+          questions() { jq -r '(.questions // [])[:20][] | "- " + (tostring | .[0:500])' "$result"; }
+          own_pr() { gh pr list --head "$1" --state open --json "$2",isCrossRepository --jq "[.[] | select(.isCrossRepository | not)][0].$2 // empty"; }   # never a fork's PR that borrowed the branch name
+          stop() {   # $1 = what to tell the issue; the label goes to agent:blocked and this run is red
+            gh issue comment "$ISSUE" --body "$1"
+            gh issue edit "$ISSUE" --remove-label "agent:$kind" --add-label agent:blocked
+            exit 1
+          }
+          needs_input() {   # $1 = heading, $2 = closing line
+            { echo "## $1"; echo; summary; questions; echo; echo "$2"; } > "$note"
+            gh issue comment "$ISSUE" --body-file "$note"
+            gh issue edit "$ISSUE" --remove-label "agent:$kind" --add-label agent:blocked
+          }
+
+          # ---------- CI triage: a comment on the pull request ----------
+          if [ "$kind" = "triage" ]; then
+            if ! have_result || [ "$(jq -r .status "$result")" != "ok" ]; then
+              echo "::error::the triage run produced nothing to post"; exit 1
+            fi
+            IFS=$'\t' read -r head_branch ci_url head_repo < <(gh api "repos/$REPO/actions/runs/$CI_RUN" --jq '[.head_branch, .html_url, .head_repository.full_name] | @tsv')
+            if [ "$head_repo" != "$REPO" ]; then echo "The failed run belongs to another repository; nothing posted."; exit 0; fi
+            {
+              echo "## CI failure triage — run [$CI_RUN]($ci_url)"
+              echo
+              echo "**Root cause:** $(jq -r '(.root_cause // .summary // "") | tostring | .[0:4000]' "$result")"
+              echo
+              echo "**Suggested fix:** $(jq -r '(.suggested_fix // "see summary") | tostring | .[0:4000]' "$result")"
+              echo
+              jq -r '(.files // [])[:30][] | "- `" + (tostring | .[0:300]) + "`"' "$result"
+              echo
+              echo "_Reply \`@claude fix the CI failure described above\` to have it fixed on this branch._"
+            } > "$note"
+            pr=$(own_pr "$head_branch" number)
+            if [ -n "$pr" ]; then
+              gh pr comment "$pr" --body-file "$note"
+            elif [[ "$head_branch" =~ ^agent/([0-9]+)- ]]; then
+              gh issue comment "${BASH_REMATCH[1]}" --body-file "$note"
+            else
+              cat "$note" >> "$GITHUB_STEP_SUMMARY"   # no pull request to post on: the explanation is on this run's page
+            fi
+            exit 0
+          fi
+
+          if ! have_result; then
+            stop "The $kind run ended without a result ([run]($RUN_URL)). Re-add **agent:$kind** to retry."
+          fi
+          status=$(jq -r .status "$result")
+          issue_title=$(gh issue view "$ISSUE" --json title --jq .title)
+          git config user.name "devtoli-agent"
+          git config user.email "devtoli-agent@users.noreply.github.com"
+
+          # ---------- spec: one OpenSpec change, on a branch that differs from the default branch only there ----------
+          if [ "$kind" = "spec" ]; then
+            if [ "$status" != "ok" ]; then
+              needs_input "Agent needs input" "Answer in a comment, then re-add the label **agent:spec**."; exit 0
+            fi
+            change=$(jq -r '.change_id // empty' "$result")
+            if ! [[ "$change" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ ! -d "$in/change" ]; then
+              stop "The spec run reported success but handed over no proposal ([run]($RUN_URL)). Re-add **agent:spec** to retry."
+            fi
+            # files that would instruct or configure the next agent do not belong in a proposal
+            odd=$(find "$in/change" \( -iname 'CLAUDE.md' -o -iname 'CLAUDE.local.md' -o -iname 'AGENTS.md' -o -name '.claude' -o -name '.mcp.json' -o -name '.git*' \) -print -quit)
+            if [ -n "$odd" ]; then
+              stop "The proposal contains a file that would configure an agent (\`${odd#"$in/change/"}\`), so nothing was published ([run]($RUN_URL)). Re-add **agent:spec** to retry."
+            fi
+            slug=$(printf '%s' "$issue_title" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)
+            branch="agent/${ISSUE}-${slug}"
+            dir="openspec/changes/${change}"
+            git checkout -q -B "$branch"
+            mkdir -p "$dir"
+            cp -R "$in/change/." "$dir/"
+            git add -A "$dir"
+            git commit -q -m "spec: proposal for #${ISSUE}" || true
+            gh auth setup-git
+            git push -u origin "$branch" --force
+            {
+              echo "## Spec ready for review"
+              echo
+              summary
+              echo
+              echo "Branch \`$branch\`, [everything it changes](https://github.com/$REPO/compare/$DEFAULT_BRANCH...$branch):"
+              echo
+              git diff --name-only "$GITHUB_SHA" HEAD | head -n 40 | jq -Rr '"- `" + . + "`"'
+              for f in proposal.md tasks.md; do
+                if git cat-file -e "HEAD:$dir/$f" 2>/dev/null; then
+                  echo; echo "<details><summary>$f</summary>"; echo; git show "HEAD:$dir/$f" | head -c 25000; echo; echo "</details>"
+                fi
+              done
+              echo
+              echo "Read all of it: the build follows these files. Approve by adding the label **agent:build** (devtoli button, or tell Hermes \"approve ${ISSUE}\")."
+            } > "$note"
+            gh issue comment "$ISSUE" --body-file "$note"
+            gh issue edit "$ISSUE" --remove-label agent:spec --add-label spec:ready
+            exit 0
+          fi
+
+          # ---------- build: commits that continue the spec branch, then the pull request ----------
+          new=""
+          if [ -s "$in/branch.bundle" ]; then
+            git -c fetch.fsckObjects=true fetch -q --no-tags "$in/branch.bundle" HEAD \
+              || stop "The build run handed over commits that could not be read ([run]($RUN_URL)). Nothing was pushed."
+            new=$(git rev-parse FETCH_HEAD)
+          fi
+          # Which branch: the one the agent's job names, if it is this issue's, exists, and the new commits continue it;
+          # otherwise the newest agent/<issue>-* branch that they continue.
+          continues() { [ -z "$new" ] || git merge-base --is-ancestor "refs/remotes/origin/$1" "$new"; }
+          branch=""; named=$(head -c 200 "$in/branch" 2>/dev/null | head -n 1 || true)
+          if [[ "$named" =~ ^agent/${ISSUE}-[A-Za-z0-9._-]*$ ]] && git rev-parse -q --verify "refs/remotes/origin/$named" >/dev/null && continues "$named"; then
+            branch="$named"
+          else
+            while IFS= read -r ref; do
+              if continues "${ref#refs/remotes/origin/}"; then branch="${ref#refs/remotes/origin/}"; break; fi
+            done < <(git for-each-ref --sort=-committerdate --format='%(refname)' "refs/remotes/origin/agent/${ISSUE}-*")
+          fi
+          url=""   # this repository's open pull request for the branch, if there is one
+          if [ -n "$branch" ]; then url=$(own_pr "$branch" url); fi
+          if [ -n "$new" ]; then
+            [ -n "$branch" ] || stop "The build's commits do not continue any \`agent/${ISSUE}-*\` branch as it is now (it changed while the agent was working). Nothing was pushed ([run]($RUN_URL)). Re-add **agent:build** to retry."
+            # The pipeline does not change itself: these paths are a person's to edit.
+            touched=$(git diff --name-only "refs/remotes/origin/${DEFAULT_BRANCH}...$new" | grep -E '^(\.github/|\.claude/|\.mcp\.json$|scripts/agent\.sh$|prompts/|schemas/|CODEOWNERS$|docs/CODEOWNERS$)' | head -n 10 | jq -Rr '"- `" + . + "`"' || true)
+            [ -z "$touched" ] || stop "The build changed files of the pipeline itself, which agents may not edit. Nothing was pushed ([run]($RUN_URL))."$'\n\n'"$touched"
+            gh auth setup-git
+            # An open pull request gets its checks again only when the push comes from a person's token.
+            push_token="$GH_TOKEN"; if [ -n "$url" ]; then push_token="$PR_TOKEN"; fi
+            GH_TOKEN="$push_token" git push origin "$new:refs/heads/$branch" \
+              || stop "Could not push the agent's commits to \`$branch\` ([run]($RUN_URL)). Nothing was pushed."
+          fi
+          if [ "$status" != "ok" ]; then
+            needs_input "Build stopped" "${branch:+Partial work is on branch \`$branch\`. }Answer, then re-add **agent:build**."; exit 0
+          fi
+          [ -n "$branch" ] || stop "No spec branch found for this issue. Add the label **agent:spec** first, approve the spec, then **agent:build**."
+          {
+            echo "Closes #${ISSUE}"
+            echo
+            summary
+            echo
+            echo "Spec: \`openspec/changes/$(jq -r '(.change_id // "?") | tostring | .[0:100]' "$result")\`"
+            echo "Tests passed: $(jq -r '(.tests_passed // "unknown") | tostring | .[0:20]' "$result")"
+            echo
+            echo "_Implemented by Claude Code (headless) from the approved spec. Review before merging._"
+          } > "$note"
+          if [ -z "$url" ]; then
+            # New repositories do not let the workflow's own token open pull requests; say so instead of going red silently
+            url=$(GH_TOKEN="$PR_TOKEN" gh pr create --head "$branch" --title "${issue_title} (#${ISSUE})" --body-file "$note") \
+              || stop "The commits are on \`$branch\`, but GitHub refused to open the pull request ([run]($RUN_URL)). [Open it by hand](https://github.com/$REPO/compare/$DEFAULT_BRANCH...$branch?expand=1), or let the pipeline do it next time: allow **Settings > Actions > General > Allow GitHub Actions to create and approve pull requests**, or set the secret \`AGENT_GH_PAT\` (a fine-grained token with *Pull requests* and *Contents* write on this repository; its pull requests also start CI). Then re-add **agent:build**."
+          fi
+          gh issue comment "$ISSUE" --body "Pull request ready: $url"
+          gh issue edit "$ISSUE" --remove-label agent:build --add-label agent:pr

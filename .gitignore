@@ -1,0 +1,27 @@
+# secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.claude/launch.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# runtime data that must never be committed
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+.agent/
+
+# editors and OS
+.DS_Store
+.idea/
+.vscode/
+.lavish/
+node_modules/

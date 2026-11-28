@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run the cockpit as local services under one supervisor:
+#   scripts/devtoli up [--foreground] [--watch] [--port N]   status   rollout <service|all>   reload   logs <service> [-f]   down
+# See README ("Services, rollouts, no restarts") and docs/ARCHITECTURE.md.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT/hub"
+if [ ! -x .venv/bin/python ]; then
+  echo "No virtualenv at hub/.venv yet. Run ./install.sh first (or: python3 -m venv hub/.venv && hub/.venv/bin/pip install -r hub/requirements.txt)." >&2
+  exit 1
+fi
+export PATH="$PWD/.venv/bin:$PATH"
+# Settings written for the project's former name (DEVHUB_X) still apply; a DEVTOLI_X of the same name wins.
+for legacy in $(compgen -v | grep '^DEVHUB_' || true); do
+  name="DEVTOLI_${legacy#DEVHUB_}"
+  [ -n "${!name:-}" ] || export "$name=${!legacy}"
+done
+
+# Settings come from the environment and from .env next to this repo, or the file DEVTOLI_ENV_FILE names (the hub loads
+# it). It holds credentials, so only its owner may read it.
+ENV_FILE="${DEVTOLI_ENV_FILE:-$ROOT/.env}"
+if [ -f "$ENV_FILE" ]; then chmod go-rwx "$ENV_FILE" 2>/dev/null || true; fi
+env_file_value() {  # the value NAME has in the env file: no quotes, no trailing comment; nothing when it is unset
+  [ -f "$ENV_FILE" ] || return 0
+  sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=[[:space:]]*//p" "$ENV_FILE" | tail -n 1 \
+    | sed -E "s/^#.*$//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/"
+}
+if [ -z "${DEVTOLI_SHELL_RC:-}" ]; then
+  DEVTOLI_SHELL_RC="$(env_file_value DEVTOLI_SHELL_RC)"; [ -n "$DEVTOLI_SHELL_RC" ] || DEVTOLI_SHELL_RC="$(env_file_value DEVHUB_SHELL_RC)"
+  if [ -n "$DEVTOLI_SHELL_RC" ]; then export DEVTOLI_SHELL_RC; fi
+fi
+# Two conveniences on top:
+# 1. People who keep CLAUDE_CODE_OAUTH_TOKEN in a shell file: DEVTOLI_SHELL_RC=~/.zshrc reads just that variable from it.
+if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -n "${DEVTOLI_SHELL_RC:-}" ] && [ -f "${DEVTOLI_SHELL_RC/#\~/$HOME}" ]; then
+  token="$("${SHELL:-/bin/sh}" -c 'source "$1" >/dev/null 2>&1; printf %s "${CLAUDE_CODE_OAUTH_TOKEN:-}"' _ "${DEVTOLI_SHELL_RC/#\~/$HOME}" 2>/dev/null || true)"
+  [ -n "$token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$token"
+  unset token
+fi
+# 2. No GITHUB_TOKEN anywhere: use the GitHub CLI's login when there is one (DEVTOLI_DEMO=1 keeps demo data instead).
+if [ -z "${GITHUB_TOKEN:-}" ] && [ "${DEVTOLI_DEMO:-}" != "1" ] && [ -z "$(env_file_value GITHUB_TOKEN)" ]; then
+  GITHUB_TOKEN="$(gh auth token 2>/dev/null || true)"
+  [ -n "$GITHUB_TOKEN" ] && export GITHUB_TOKEN
+fi
+case "${1:-}" in
+  up|serve)
+    if [ "${DEVTOLI_DEMO:-}" = "1" ]; then echo "cockpit: demo data (DEVTOLI_DEMO=1); nothing touches GitHub or spends tokens" >&2
+    elif [ -n "${GITHUB_TOKEN:-}" ] || [ -n "$(env_file_value GITHUB_TOKEN)" ]; then echo "cockpit: live GitHub data" >&2
+    else echo "cockpit: no GitHub token found (.env, environment or gh login), starting on demo data" >&2; fi ;;
+esac
+exec python -m app.supervisor "$@"

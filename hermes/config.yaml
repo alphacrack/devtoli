@@ -1,0 +1,33 @@
+# Hermes Agent config for devtoli. Install: cp hermes/config.yaml ~/.hermes/config.yaml  (merge if you already have one)
+# Hermes is the front door: it talks to you (Slack/Telegram/CLI), receives GitHub webhooks, runs cron digests,
+# and moves issues through the label pipeline with `gh`. It never writes code itself; Claude Code does that.
+
+model:
+  # Hermes's own reasoning model: a small model with its own API key is enough for chat and routing.
+  #   anthropic  -> ANTHROPIC_API_KEY in ~/.hermes/.env
+  #   custom     -> any OpenAI-compatible endpoint (OpenRouter, a LiteLLM proxy, a local model with a 64k+ context)
+  provider: "anthropic"
+  default: "claude-haiku-5-5"          # run `hermes model` to see what your install offers
+
+auth:
+  # Keep Hermes from adopting the Claude Code login in ~/.claude: that login is for the real `claude` CLI, which Hermes
+  # shells out to when a job needs Claude Code.
+  adopt_external_logins: false
+
+terminal:
+  backend: "local"                      # needs `gh` and `claude` on PATH; switch to docker if you want isolation
+
+platforms:
+  webhook:
+    enabled: true
+    extra:
+      port: 8644                        # GitHub -> http(s)://<your-host>:8644/webhooks/<route>; expose with cloudflared or tailscale funnel
+  # slack / telegram / teams are enabled with `hermes gateway setup`; tokens live in ~/.hermes/.env (see hermes/env.example)
+
+# Optional: give Hermes the GitHub MCP server instead of (or next to) the gh CLI.
+# mcp_servers:
+#   github:
+#     command: "docker"
+#     args: ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"]
+#     env:
+#       GITHUB_PERSONAL_ACCESS_TOKEN: "${GH_TOKEN}"

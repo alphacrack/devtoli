@@ -1,0 +1,44 @@
+# Tests and lint only. Rollouts are local (scripts/devtoli rollout); nothing here deploys or restarts anything, and no
+# job uses a secret, so it is safe for pull requests from forks.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: hub/requirements-dev.txt
+      - run: pip install -r hub/requirements-dev.txt
+      - run: git config --global user.email ci@example.com && git config --global user.name ci
+      - run: cd hub && python -u -m pytest -v -p no:cacheprovider --timeout 120 --durations=10
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff
+      - run: cd hub && ruff check app tests
+      - name: JavaScript and shell syntax
+        run: |
+          for f in hub/app/static/*.js; do node --check "$f"; done
+          for f in install.sh scripts/*.sh scripts/devtoli templates/repo/scripts/*.sh hermes/*.sh; do bash -n "$f"; done

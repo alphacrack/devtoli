@@ -1,0 +1,88 @@
+name: Bug report
+description: Something in devtoli does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        Do not report security vulnerabilities here. Follow SECURITY.md and report them privately.
+        Questions belong in Discussions: https://github.com/alphacrack/devtoli/discussions
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, including the exact error message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest list of steps that shows the problem. Say whether it also happens in demo mode (`DEVTOLI_DEMO=1`).
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release tag, or the output of `git rev-parse --short HEAD` in your checkout.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: Name and version. devtoli supports macOS and Linux. Windows is not supported.
+      placeholder: macOS 15.1, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: The output of `hub/.venv/bin/python --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: started
+    attributes:
+      label: How was it started
+      options:
+        - "scripts/devtoli up (services under the supervisor)"
+        - "Docker (docker compose up)"
+        - "Single process (uvicorn app.main:app)"
+        - Other (describe it under Steps to reproduce)
+    validations:
+      required: true
+  - type: dropdown
+    id: permissions
+    attributes:
+      label: Permission mode
+      description: The value of `DEVTOLI_AGENT_PERMISSIONS`. The default is guarded. The dashboard shows when god mode is on.
+      options:
+        - guarded (default)
+        - god
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Relevant output, for example from `scripts/devtoli logs <service>` or the run console.
+        Remove tokens, keys and anything else private before you paste. This issue is public.
+      render: shell

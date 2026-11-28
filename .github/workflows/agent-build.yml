@@ -1,0 +1,146 @@
+# Spec → PR. Trigger: add the label `agent:build` (your approval) to an issue that has a spec branch.
+# Only people with triage access or more can add labels.
+#
+# This workflow only runs the agent: Claude Code implements the approved OpenSpec change on agent/<issue>-<slug>, runs
+# the tests and commits, with a read-only token. It runs code the agent wrote, so it cannot push, comment or label, and
+# no secret that could (AGENT_GH_PAT) is named in this file: GitHub hands a runner only the secrets its workflow file
+# mentions. The pipeline's own files (scripts/agent.sh, prompts, schemas, .claude/settings.json) come from the default
+# branch, never from the branch being built. The commits leave as a git bundle; `agent-publish.yml` pushes them, opens
+# the PR with "Closes #<issue>" and flips the label to `agent:pr`.
+name: Agent · build
+run-name: "${{ github.event.label.name == 'agent:build' && format('agent:build #{0}', github.event.issue.number) || 'skipped (another label)' }}"
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+# One agent at a time per issue. Other labels get a group of their own, so they never queue behind, or cancel, a real run.
+concurrency:
+  group: ${{ github.event.label.name == 'agent:build' && format('agent-issue-{0}', github.event.issue.number) || format('agent-other-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    # An issue template can apply labels for whoever opens the issue: a label that arrived that way from someone who is
+    # not a maintainer is not an approval.
+    if: >-
+      github.event.label.name == 'agent:build' &&
+      (github.event.sender.login != github.event.issue.user.login ||
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: read
+    env:
+      REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      AGENT_MAX_TURNS: "80"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false   # the agent can read files; no token belongs in .git/config
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Claude Code and OpenSpec
+        run: npm install -g @anthropic-ai/claude-code @fission-ai/openspec
+
+      # scripts/agent.sh keeps credentials out of the agent's subprocesses (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB); on Linux
+      # Claude Code then runs every shell command in its sandbox, which needs these two packages and, on Ubuntu 24.04,
+      # user namespaces that AppArmor denies to unprivileged programs by default. Without this no Bash call starts.
+      - name: Sandbox for the agent's shell
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Send traces to Phoenix (only when PHOENIX_ENDPOINT secret is set)
+        env:
+          PHOENIX_ENDPOINT: ${{ secrets.PHOENIX_ENDPOINT }}
+          PHOENIX_API_KEY: ${{ secrets.PHOENIX_API_KEY }}
+        if: env.PHOENIX_ENDPOINT != ''
+        run: |
+          claude plugin marketplace add Arize-ai/coding-harness-tracing
+          claude plugin install claude-code-tracing@coding-harness-tracing
+          mkdir -p ~/.claude
+          jq -n --arg ep "$PHOENIX_ENDPOINT" --arg key "$PHOENIX_API_KEY" --arg proj "$REPO" \
+            '{env:{PHOENIX_ENDPOINT:$ep, PHOENIX_API_KEY:$key, PHOENIX_PROJECT:$proj, ARIZE_TRACE_ENABLED:"true"}}' \
+            > ~/.claude/settings.json
+
+      # Project-specific setup goes here (npm ci, pip install, make deps ...). Claude runs the tests, it does not install toolchains.
+      - name: Project dependencies
+        run: |
+          [ -f package.json ] && npm ci || true
+          [ -f requirements.txt ] && pip install -r requirements.txt || true
+          [ -f hub/requirements-dev.txt ] && pip install -r hub/requirements-dev.txt || true  # the hub lives under hub/
+
+      - name: Pipeline files from the default branch
+        run: |
+          base="refs/remotes/origin/${DEFAULT_BRANCH}"   # the full ref: a tag named origin/<branch> must not be picked instead
+          paths=(scripts/agent.sh prompts schemas)
+          if git cat-file -e "$base:.claude/settings.json" 2>/dev/null; then paths+=(.claude/settings.json); fi
+          mkdir -p "$RUNNER_TEMP/pipeline"
+          git archive "$base" "${paths[@]}" | tar -x -C "$RUNNER_TEMP/pipeline"
+
+      - name: Check out the spec branch
+        id: branch
+        run: |
+          git config user.name "devtoli-agent"
+          git config user.email "devtoli-agent@users.noreply.github.com"
+          # the newest agent/<issue>-* branch (a changed issue title leaves an older one behind)
+          branch=$(git for-each-ref --sort=-committerdate --format='%(refname)' "refs/remotes/origin/agent/${ISSUE}-*" | head -n1)
+          branch="${branch#refs/remotes/origin/}"
+          if [ -z "$branch" ]; then
+            echo "::error::No branch agent/${ISSUE}-* found. Run the spec step first (label agent:spec)."
+            mkdir -p "$RUNNER_TEMP/out"
+            jq -n '{status:"failed", summary:"No spec branch found for this issue. Add the label **agent:spec** first, approve the spec, then **agent:build**."}' > "$RUNNER_TEMP/out/result.json"
+            exit 0
+          fi
+          git checkout "$branch"
+          mkdir -p "$RUNNER_TEMP/out"
+          printf '%s' "$branch" > "$RUNNER_TEMP/out/branch"   # which branch the commits are for (the publish step checks it)
+          # Bring in the default branch with a merge, not a rebase: the branch is only ever added to, never rewritten.
+          git merge --no-edit "refs/remotes/origin/${DEFAULT_BRANCH}" || { git merge --abort; echo "::warning::the default branch does not merge cleanly; building on the branch as it is"; }
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Implement with Claude Code
+        if: steps.branch.outputs.branch != ''
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}   # read-only; scripts/agent.sh reads the issue's comments with it and removes it from the agent's environment
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR_ASSOCIATION: ${{ github.event.issue.author_association }}
+          AGENT_OUT: ${{ runner.temp }}/out/result.json
+          AGENT_RAW: ${{ runner.temp }}/raw.json
+        run: |
+          set +e
+          AGENT_WORKDIR="$GITHUB_WORKSPACE" "$RUNNER_TEMP/pipeline/scripts/agent.sh" build "$ISSUE"
+          code=$?
+          # The agent cannot commit: Claude Code's sandbox keeps .git/config and .git/hooks read-only. Its changes are
+          # committed here, after agent.sh has searched them for the job's credentials, and the commits the remote does
+          # not have yet are handed over as a bundle. Neither happens when a credential showed up (exit 3).
+          if [ "$code" != "3" ]; then
+            if [ -n "$(git status --porcelain)" ]; then
+              body=$(jq -r '(.summary // "") | tostring | .[0:4000]' "$AGENT_OUT" 2>/dev/null || true)
+              git add -A
+              git commit -q --no-verify -m "${ISSUE_TITLE:0:100} (#${ISSUE})" -m "${body:-Changes by the build agent.}"
+            fi
+            git bundle create "$RUNNER_TEMP/out/branch.bundle" HEAD --not --remotes=origin || echo "no new commits"
+          fi
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-result
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: ignore

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The project's former name. Use scripts/devtoli.
+echo "scripts/devhub is now scripts/devtoli (same commands); this alias will be removed in a later release." >&2
+exec "$(dirname "${BASH_SOURCE[0]}")/devtoli" "$@"

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/alphacrack/devtoli/discussions
+    about: Ask how something works or talk through an idea in Discussions. Issues are for bugs and concrete feature requests.
+  - name: Report a security vulnerability
+    url: https://github.com/alphacrack/devtoli/blob/main/SECURITY.md
+    about: Do not open a public issue for a vulnerability. Follow the private reporting steps in SECURITY.md.

@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "status": { "type": "string", "enum": ["ok", "blocked", "failed"] },
+    "summary": { "type": "string", "description": "One or two sentences for a human, no markdown headings." },
+    "change_id": { "type": "string", "description": "OpenSpec change id (spec/build tasks)." },
+    "branch": { "type": "string" },
+    "tests_passed": { "type": "boolean" },
+    "root_cause": { "type": "string" },
+    "suggested_fix": { "type": "string" },
+    "files": { "type": "array", "items": { "type": "string" } },
+    "questions": { "type": "array", "items": { "type": "string" }, "description": "Only when status is blocked." }
+  },
+  "required": ["status", "summary"]
+}

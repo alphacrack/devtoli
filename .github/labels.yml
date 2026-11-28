@@ -1,0 +1,19 @@
+# The agent pipeline is a label state machine. scripts/bootstrap-repo.sh creates these with gh.
+- name: story
+  color: "c5def5"
+  description: A user story; the unit of agent work
+- name: agent:spec
+  color: "1d76db"
+  description: Ask the agent to write an OpenSpec proposal
+- name: spec:ready
+  color: "fbca04"
+  description: Proposal posted; waiting for your approval
+- name: agent:build
+  color: "0e8a16"
+  description: Approved; the agent implements and opens a PR
+- name: agent:pr
+  color: "5319e7"
+  description: PR open; review it
+- name: agent:blocked
+  color: "d93f0b"
+  description: The agent needs an answer; reply and re-label

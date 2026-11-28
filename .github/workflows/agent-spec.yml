@@ -1,0 +1,104 @@
+# Story → spec. Trigger: add the label `agent:spec` to an issue.
+# Only people with triage access or more can add labels, so the label is a maintainer's approval of the issue text
+# as it was at that moment (the agent gets that snapshot, not a later edit).
+#
+# This workflow only runs the agent: Claude Code (headless; CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret) writes
+# an OpenSpec proposal with a read-only token. It cannot push, comment or label, whatever the issue text talks it into,
+# and no secret that could is named in this file (GitHub hands a runner only the secrets its workflow file mentions).
+# The proposal leaves as an artifact; `agent-publish.yml` pushes it to agent/<issue>-<slug>, posts it on the issue and
+# flips the label to `spec:ready`.
+name: Agent · spec
+run-name: "${{ github.event.label.name == 'agent:spec' && format('agent:spec #{0}', github.event.issue.number) || 'skipped (another label)' }}"
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+# One agent at a time per issue. Other labels get a group of their own, so they never queue behind, or cancel, a real run.
+concurrency:
+  group: ${{ github.event.label.name == 'agent:spec' && format('agent-issue-{0}', github.event.issue.number) || format('agent-other-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    # An issue template can apply labels for whoever opens the issue: a label that arrived that way from someone who is
+    # not a maintainer is not an approval.
+    if: >-
+      github.event.label.name == 'agent:spec' &&
+      (github.event.sender.login != github.event.issue.user.login ||
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+    env:
+      REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+      AGENT_MAX_TURNS: "30"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # the agent can read files; no token belongs in .git/config
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Claude Code and OpenSpec
+        run: npm install -g @anthropic-ai/claude-code @fission-ai/openspec
+
+      # scripts/agent.sh keeps credentials out of the agent's subprocesses (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB); on Linux
+      # Claude Code then runs every shell command in its sandbox, which needs these two packages and, on Ubuntu 24.04,
+      # user namespaces that AppArmor denies to unprivileged programs by default. Without this no Bash call starts.
+      - name: Sandbox for the agent's shell
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Send traces to Phoenix (only when PHOENIX_ENDPOINT secret is set)
+        env:
+          PHOENIX_ENDPOINT: ${{ secrets.PHOENIX_ENDPOINT }}
+          PHOENIX_API_KEY: ${{ secrets.PHOENIX_API_KEY }}
+        if: env.PHOENIX_ENDPOINT != ''
+        run: |
+          claude plugin marketplace add Arize-ai/coding-harness-tracing
+          claude plugin install claude-code-tracing@coding-harness-tracing
+          mkdir -p ~/.claude
+          jq -n --arg ep "$PHOENIX_ENDPOINT" --arg key "$PHOENIX_API_KEY" --arg proj "$REPO" \
+            '{env:{PHOENIX_ENDPOINT:$ep, PHOENIX_API_KEY:$key, PHOENIX_PROJECT:$proj, ARIZE_TRACE_ENABLED:"true"}}' \
+            > ~/.claude/settings.json
+
+      - name: Write the proposal with Claude Code
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}   # read-only; scripts/agent.sh reads the issue's comments with it and removes it from the agent's environment
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR_ASSOCIATION: ${{ github.event.issue.author_association }}
+          AGENT_OUT: ${{ runner.temp }}/out/result.json
+          AGENT_RAW: ${{ runner.temp }}/raw.json
+        run: |
+          set +e
+          scripts/agent.sh spec "$ISSUE"
+          code=$?
+          # Only the change the agent names is handed over, as plain files.
+          out="$RUNNER_TEMP/out"
+          change=$(jq -r '.change_id // empty' "$out/result.json" 2>/dev/null)
+          if [ "$code" = "0" ] && [[ "$change" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -d "openspec/changes/$change" ]; then
+            cp -R "openspec/changes/$change" "$out/change"
+            find "$out/change" -type l -delete
+          fi
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-result
+          path: ${{ runner.temp }}/out/
+          include-hidden-files: true   # OpenSpec keeps a dotfile in each change
+          if-no-files-found: ignore
