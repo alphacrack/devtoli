@@ -85,7 +85,7 @@ Click **Onboard repo** (or the **Onboard** button next to a grey repo). The run 
 
 1. `gh repo clone` into `DEVTOLI_WORKSPACE/<owner>/<repo>` (default `~/devtoli/repos`)
 2. the six pipeline labels (`story`, `agent:spec`, `spec:ready`, `agent:build`, `agent:pr`, `agent:blocked`)
-3. `templates/repo/` copied in without overwriting anything you already have: the five workflows, `scripts/agent.sh`, the three prompts, `schemas/result.json`, `.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, the issue template
+3. `templates/repo/` copied in without overwriting anything you already have: the six workflows, `scripts/agent.sh`, the three prompts, `schemas/result.json`, `.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, the issue template
 4. stack detection (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Makefile`) fills the install / test / lint / build commands in `CLAUDE.md`, and the name of your existing CI workflow goes into `agent-ci-triage.yml`
 5. secrets from the hub's environment set on the repo with `gh secret set`: the Claude credential (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or `ANTHROPIC_API_KEY`; either is enough), `AGENT_GH_PAT`, `PHOENIX_ENDPOINT`, `PHOENIX_API_KEY` (whichever are set). **Only on private repos**: a public repo is skipped with a note, unless you start the hub with `DEVTOLI_ONBOARD_SECRETS=public` (`0` never writes secrets)
 6. `openspec init`
@@ -108,7 +108,7 @@ export CLAUDE_CODE_OAUTH_TOKEN=... AGENT_GH_PAT=...
 scripts/bootstrap-repo.sh acme/my-app ~/code/my-app     # ONBOARD_SECRETS=public to allow a public repo
 ```
 
-Try the pipeline: open an issue with the **User story** template (or **Delegate task**), add the label `agent:spec`, watch the spec arrive on the issue and in the **Approve?** column, approve, watch the PR arrive.
+Try the pipeline: open an issue with the **User story** template (or use **Delegate task** in the cockpit), add the label `agent:spec`, watch the spec arrive on the issue and in the **Approve?** column, approve, watch the PR arrive.
 
 The workflows install `bubblewrap` and `socat` on the runner: Claude Code runs the agent's shell commands in a sandbox on Linux, and without the two packages no command starts. A self-hosted runner, or `scripts/agent.sh` run by hand on Linux, needs them too.
 

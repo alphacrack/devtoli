@@ -7,7 +7,7 @@ the old one to drain (jobs/voice: no new runs, finish the ones in flight) and st
 it must keep working whatever happens to the services' dependencies.
 
     scripts/devtoli up [--foreground] [--watch]   status   rollout [service|all] [--kill] [--drain-timeout S]
-    scripts/devtoli logs <service> [-f]   down   watch   launchd install|uninstall
+    scripts/devtoli logs <service> [-f]   down   reload   launchd install|uninstall|status
 """
 from __future__ import annotations
 
