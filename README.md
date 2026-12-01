@@ -27,6 +27,16 @@ For real work: `scripts/devtoli up`. It uses the `GITHUB_TOKEN` in `.env`, or th
 
 **Requirements:** Python 3.11+, git, and for live use the [GitHub CLI](https://cli.github.com) and [Claude Code](https://claude.com/claude-code) (`claude login` once). macOS and Linux; local voice needs whisper.cpp, and spoken replies use the macOS voice (other systems fall back to the browser's). Windows is not supported.
 
+## Your own repos in five steps
+
+1. **Log in once:** `gh auth login` (devtoli sees your GitHub account through it) and `claude login` (agents run on your machine with it; no API key needed).
+2. **Start it live:** `scripts/devtoli down` if the demo is running, then `scripts/devtoli up`. With no `GITHUB_TOKEN` in `.env` it uses the `gh` login. To narrow what it shows, set `GITHUB_OWNER=<you>` or `GITHUB_REPOS=you/a,you/b` in `.env`.
+3. **Pick a repo:** your repos appear in the Repos rail with a grey dot (not onboarded yet).
+4. **Onboard it:** click **Onboard**. devtoli clones the repo, adds the pipeline labels and files, and commits them on a branch `devtoli/onboard`. Nothing is pushed: read the branch, push it, merge it ([section 2](#2-onboard-a-repo-one-click-per-repo)).
+5. **Put it to work:** launch an agent on the repo (`L`), or ask Dev at the front desk ("review the open PRs on my-app").
+
+That is all local use needs. The label pipeline in GitHub Actions (label an issue, get a spec, then a PR, laptop closed) is optional: it needs a Claude credential stored as a repo secret, because your local login does not reach GitHub's runners (step 5 of [section 2](#2-onboard-a-repo-one-click-per-repo)).
+
 ## Safety model, in short
 
 devtoli starts programs on your machine and acts on GitHub as you, so read this before pointing it at real repos. The long version is [SECURITY.md](SECURITY.md).
@@ -87,7 +97,7 @@ Click **Onboard repo** (or the **Onboard** button next to a grey repo). The run 
 2. the six pipeline labels (`story`, `agent:spec`, `spec:ready`, `agent:build`, `agent:pr`, `agent:blocked`)
 3. `templates/repo/` copied in without overwriting anything you already have: the six workflows, `scripts/agent.sh`, the three prompts, `schemas/result.json`, `.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, the issue template
 4. stack detection (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Makefile`) fills the install / test / lint / build commands in `CLAUDE.md`, and the name of your existing CI workflow goes into `agent-ci-triage.yml`
-5. secrets from the hub's environment set on the repo with `gh secret set`: the Claude credential (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or `ANTHROPIC_API_KEY`; either is enough), `AGENT_GH_PAT`, `PHOENIX_ENDPOINT`, `PHOENIX_API_KEY` (whichever are set). **Only on private repos**: a public repo is skipped with a note, unless you start the hub with `DEVTOLI_ONBOARD_SECRETS=public` (`0` never writes secrets)
+5. for the GitHub Actions pipeline only (local runs use your own `claude login` and need none of this), secrets from the hub's environment set on the repo with `gh secret set`: the Claude credential (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or `ANTHROPIC_API_KEY`; either is enough), `AGENT_GH_PAT`, `PHOENIX_ENDPOINT`, `PHOENIX_API_KEY` (whichever are set). **Only on private repos**: a public repo is skipped with a note, unless you start the hub with `DEVTOLI_ONBOARD_SECRETS=public` (`0` never writes secrets)
 6. `openspec init`
 7. a commit on branch `devtoli/onboard`. **Nothing is pushed**: review the workflow files, push the branch, merge it.
 
