@@ -28,6 +28,18 @@ def test_events_sequence_and_replay(tmp_path):
     assert [e["seq"] for e in s.events(r["id"])] == [1, 2]
 
 
+def test_events_limit_returns_last_n_in_ascending_seq_order(tmp_path):
+    s = Store(tmp_path / "db.sqlite")
+    r = s.insert_run(repo="me/app", kind="agent", title="t", prompt="p", mode="local")
+    for i in range(1, 6):
+        assert s.append_event(r["id"], "assistant", {"n": i}) == i
+    assert [e["seq"] for e in s.events(r["id"], limit=10)] == [1, 2, 3, 4, 5]
+    assert [e["seq"] for e in s.events(r["id"], limit=5)] == [1, 2, 3, 4, 5]
+    tail = s.events(r["id"], limit=3)
+    assert [e["seq"] for e in tail] == [3, 4, 5]
+    assert [e["payload"]["n"] for e in tail] == [3, 4, 5]
+
+
 def test_children_and_interrupted(tmp_path):
     s = Store(tmp_path / "db.sqlite")
     a = s.insert_run(repo="me/app", kind="agent", title="t", prompt="p", mode="local")
