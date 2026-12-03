@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "devtoli"
+version = "0.2.0"
+description = "Dev and his crew: one front desk for your coding agents across all your GitHub repos. Local, voice, a 3D office, and a label pipeline in GitHub Actions."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "alphacrack" }]
+keywords = ["claude-code", "coding-agents", "ai-agents", "github-actions", "developer-tools", "self-hosted"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Web Environment",
+  "Framework :: FastAPI",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development",
+]
+# keep in step with hub/requirements.txt (the checkout's install.sh and the Docker image read that file)
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+  "httpx>=0.27,<1",
+  "pydantic>=2.7,<3",
+]
+
+[project.urls]
+Homepage = "https://github.com/alphacrack/devtoli"
+Issues = "https://github.com/alphacrack/devtoli/issues"
+Security = "https://github.com/alphacrack/devtoli/blob/main/SECURITY.md"
+
+[project.scripts]
+devtoli = "devtoli.cli:main"
+devtolictl = "devtoli.cli:ctl_main"
+
+# The checkout keeps its layout (hub/app, scripts/, templates/); the wheel ships hub/app as the package `devtoli`
+# with the templates and scripts inside it, where app/paths.py finds them when there is no checkout.
+[tool.hatch.build.targets.wheel]
+packages = ["hub/app"]
+
+[tool.hatch.build.targets.wheel.sources]
+"hub/app" = "devtoli"
+
+[tool.hatch.build.targets.wheel.force-include]
+"templates/repo" = "devtoli/_bundle/templates/repo"
+"scripts/agent.sh" = "devtoli/_bundle/scripts/agent.sh"
+"scripts/oh_bridge.py" = "devtoli/_bundle/scripts/oh_bridge.py"
+"scripts/set-agent-secrets.sh" = "devtoli/_bundle/scripts/set-agent-secrets.sh"
+"scripts/setup-openhands.sh" = "devtoli/_bundle/scripts/setup-openhands.sh"
+"scripts/setup-voice.sh" = "devtoli/_bundle/scripts/setup-voice.sh"
+"scripts/bootstrap-repo.sh" = "devtoli/_bundle/scripts/bootstrap-repo.sh"
+
+[tool.hatch.build.targets.sdist]
+include = ["hub/app", "hub/requirements.txt", "templates/repo", "scripts", "README.md", "LICENSE", "SECURITY.md", "pyproject.toml"]

@@ -136,6 +136,15 @@ Unreviewed generated pull requests will be closed. That includes changes the aut
 
 Ask in [GitHub Discussions](https://github.com/alphacrack/devtoli/discussions). Issues are for bugs and concrete feature requests.
 
+## Versions and releases
+
+devtoli follows [Semantic Versioning](https://semver.org). While it is 0.x, a minor version may change behaviour; a patch never does.
+
+- Every pull request that changes behaviour adds a line to the top, unreleased section of [CHANGELOG.md](CHANGELOG.md).
+- The version lives in one place, `pyproject.toml`. A test checks that it has a changelog entry and that its dependencies match `hub/requirements.txt`.
+- A release is a pull request that sets the version and the date in the changelog, then a tag `vX.Y.Z` on `main` and a GitHub release with that changelog section as its notes. Maintainers cut releases.
+- `uv build` makes the wheel; try it with `uvx --from dist/devtoli-X.Y.Z-py3-none-any.whl devtoli --demo --port 8097` before tagging.
+
 ## License
 
 devtoli is released under the [MIT License](LICENSE). By contributing, you agree that your contribution is licensed under the same MIT License.

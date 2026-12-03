@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .envfile import load_env
-from .paths import database, home, setting_dir
+from .paths import PACKAGE, checkout, database, env_file, home, setting_dir
 from .private import private_dir, private_file
 
 HUB_DIR = Path(__file__).resolve().parents[1]
@@ -41,10 +41,10 @@ LAUNCHD_LABEL = "com.devtoli.supervisor"
 
 # start order; the gateway comes last so it finds the others ready. `drain`: finish in-flight work before stopping.
 SERVICES: dict[str, dict] = {
-    "core": {"app": "app.main:app", "role": "core"},
-    "jobs": {"app": "app.main:app", "role": "jobs", "drain": True},
-    "voice": {"app": "app.main:app", "role": "voice", "drain": True},
-    "gateway": {"app": "app.gateway:app", "socket": True},
+    "core": {"app": f"{PACKAGE}.main:app", "role": "core"},
+    "jobs": {"app": f"{PACKAGE}.main:app", "role": "jobs", "drain": True},
+    "voice": {"app": f"{PACKAGE}.main:app", "role": "voice", "drain": True},
+    "gateway": {"app": f"{PACKAGE}.gateway:app", "socket": True},
 }
 # which service a changed file belongs to (`watch`); anything else rolls out every service but the gateway
 WATCH_MAP = {
@@ -422,7 +422,7 @@ class Supervisor:
         env = {**os.environ, "DEVTOLI_ADOPT": "1", "DEVTOLI_LISTEN_FD": str(self.sock.fileno() if self.sock else -1)}
         self.running = False  # closes the control socket so the new process can bind it
         time.sleep(0.8)
-        argv = [self.python, "-m", "app.supervisor", "serve", "--port", str(self.port)] + (["--watch"] if self.watching else [])
+        argv = [self.python, "-m", f"{PACKAGE}.supervisor", "serve", "--port", str(self.port)] + (["--watch"] if self.watching else [])
         try:
             os.chdir(self.hub_dir)
             os.execve(self.python, argv, env)
@@ -739,13 +739,16 @@ def launchd_plist(port: int, shell_rc: str | None = None, path: str | None = Non
 
     pairs = [(k, v) for k, v in (("PATH", path), ("DEVTOLI_SHELL_RC", shell_rc)) if v]
     env = ("\n  <key>EnvironmentVariables</key><dict>" + "".join(f"<key>{k}</key>{s(v)}" for k, v in pairs) + "</dict>") if pairs else ""
-    args = "".join(s(a) for a in (str(REPO_ROOT / "scripts" / "devtoli"), "up", "--foreground", "--port", str(port)))
+    # a checkout starts through its launcher script; an installed package through its own interpreter
+    launcher = (str(REPO_ROOT / "scripts" / "devtoli"),) if checkout() else (sys.executable, "-m", f"{PACKAGE}.cli")
+    workdir = REPO_ROOT if checkout() else home()
+    args = "".join(s(a) for a in (*launcher, "up", "--foreground", "--port", str(port)))
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key>{s(LAUNCHD_LABEL)}
   <key>ProgramArguments</key><array>{args}</array>
-  <key>WorkingDirectory</key>{s(str(REPO_ROOT))}{env}
+  <key>WorkingDirectory</key>{s(str(workdir))}{env}
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key>{s(str(RUN_DIR / "logs" / "launchd.log"))}
@@ -783,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
     ld.add_argument("--port", type=int, default=DEFAULT_PORT)
     a = p.parse_args(argv)
     # the same .env the services load: the supervisor needs DEVTOLI_TOKEN to ask them for their status, and DEVTOLI_PORT
-    load_env(os.environ.get("DEVTOLI_ENV_FILE") or REPO_ROOT / ".env")
+    load_env(env_file())
 
     if a.cmd == "serve":
         Supervisor(port=a.port).serve(watch=a.watch)
@@ -809,7 +812,7 @@ def main(argv: list[str] | None = None) -> int:
         private_dir(RUN_DIR)
         private_dir(RUN_DIR / "logs")
         with open(RUN_DIR / "logs" / "devtolid.log", "ab") as out:
-            subprocess.Popen([sys.executable, "-m", "app.supervisor", "serve", "--port", str(a.port)] + (["--watch"] if a.watch else []),
+            subprocess.Popen([sys.executable, "-m", f"{PACKAGE}.supervisor", "serve", "--port", str(a.port)] + (["--watch"] if a.watch else []),
                              cwd=str(HUB_DIR), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.time() + 90
         while time.time() < deadline:
@@ -822,6 +825,9 @@ def main(argv: list[str] | None = None) -> int:
                 pass
             time.sleep(0.5)
         print(f"the supervisor did not come up in 90s; see {RUN_DIR / 'logs' / 'devtolid.log'}", file=sys.stderr)
+        return 1
+    if a.cmd == "update" and not checkout():
+        print("installed as a package: upgrade it with `uv tool upgrade devtoli` or `pipx upgrade devtoli`, then `devtoli rollout all`", file=sys.stderr)
         return 1
     if a.cmd == "update":
         try:

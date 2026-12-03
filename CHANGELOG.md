@@ -6,11 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.2.0] - Unreleased
 
+### Added
+
+- Installable package: `uvx devtoli --demo`, `uv tool install devtoli` or `pipx install devtoli` start the cockpit without a checkout. The wheel carries the dashboard, the repo templates and the scripts the runner calls. Settings then come from `.env` in the data directory (`~/devtoli/.env`).
+- `devtoli` and `devtolictl` commands for installed copies, and `devtoli --version`.
+
+### Changed
+
+- The supervisor starts its services under the package's real name, so the same code runs from a checkout (`app`) and from the wheel (`devtoli`). `devtoli update` on an installed copy points to the package manager; `devtoli launchd install` starts the installed command.
+
 ### Security
 
 - Guarded mode refuses the git commands that discard uncommitted work: `git checkout -- <path>`, `git checkout .`, forced `checkout` and `switch`, `git restore` of the working tree, and `git stash pop`, `drop` and `clear`. Bare `git checkout <name>` and `git restore <path>` are no longer on the allow list, because one pattern cannot tell a branch from a file; agents use `git switch`, `git checkout -b` and `git restore --staged`. `git -C` is refused as well. Reported in [#53](https://github.com/alphacrack/devtoli/issues/53).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-01
 
 First public release.
 

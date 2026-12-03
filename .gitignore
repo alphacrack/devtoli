@@ -29,3 +29,7 @@ __pycache__/
 .vscode/
 .lavish/
 node_modules/
+
+# package builds (uv build)
+dist/
+*.egg-info/
