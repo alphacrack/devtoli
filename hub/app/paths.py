@@ -48,6 +48,50 @@ def setting_dir(name: str, default: str) -> Path:
     return Path(value).expanduser() if value else home() / default
 
 
+PACKAGE = __name__.rpartition(".")[0] or "app"  # "app" in a checkout, "devtoli" when installed from the wheel
+_PACKAGE_DIR = Path(__file__).resolve().parent
+_BUNDLE = _PACKAGE_DIR / "_bundle"  # templates/ and scripts/ as the wheel ships them
+
+
+def checkout() -> Path | None:
+    """The source checkout this code runs from, or None when it was installed as a package (pip, pipx, uvx)."""
+    root = _PACKAGE_DIR.parents[1]
+    return root if is_checkout(root) else None
+
+
+def templates_dir() -> Path:
+    """What onboarding copies into a repo: DEVTOLI_TEMPLATES, else the checkout's templates/repo, else the packaged copy."""
+    explicit = os.environ.get(PREFIX + "TEMPLATES")
+    if explicit:
+        return Path(explicit).expanduser()
+    root = checkout()
+    return (root / "templates" / "repo") if root else _BUNDLE / "templates" / "repo"
+
+
+def scripts_dir() -> Path:
+    """agent.sh, oh_bridge.py and the setup scripts: the checkout's scripts/, else the packaged copy."""
+    root = checkout()
+    return (root / "scripts") if root else _BUNDLE / "scripts"
+
+
+def bin_dir() -> Path:
+    """The directory that holds `devtolictl` (put on the assistant's PATH): the checkout's scripts/, else where the
+    package's console scripts were installed, next to the interpreter."""
+    import sys
+
+    root = checkout()
+    return (root / "scripts") if root else Path(sys.executable).parent
+
+
+def env_file() -> Path:
+    """The settings file: DEVTOLI_ENV_FILE, else .env in the checkout, else .env in the home directory."""
+    explicit = os.environ.get(PREFIX + "ENV_FILE")
+    if explicit:
+        return Path(explicit).expanduser()
+    root = checkout()
+    return (root / ".env") if root else home() / ".env"
+
+
 def database(data_dir: Path) -> Path:
     old = Path(data_dir) / "devhub.db"
     return old if old.exists() else Path(data_dir) / "devtoli.db"

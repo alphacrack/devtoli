@@ -23,6 +23,8 @@ git clone https://github.com/alphacrack/devtoli && cd devtoli
 open http://127.0.0.1:8080
 ```
 
+With [uv](https://docs.astral.sh/uv/) there is nothing to clone: `uvx --from git+https://github.com/alphacrack/devtoli devtoli --demo` runs the same demo straight from this repo.
+
 For real work: `scripts/devtoli up`. It uses the `GITHUB_TOKEN` in `.env`, or the GitHub CLI's login when there is none.
 
 **Requirements:** Python 3.11+, git, and for live use the [GitHub CLI](https://cli.github.com) and [Claude Code](https://claude.com/claude-code) (`claude login` once). macOS and Linux; local voice needs whisper.cpp, and spoken replies use the macOS voice (other systems fall back to the browser's). Windows is not supported.
@@ -60,6 +62,16 @@ Natively (recommended: clones and worktrees land on your disk next to your edito
 scripts/devtoli up              # gateway on :8080 + core + jobs + voice
 scripts/devtoli status          # also: logs jobs -f · rollout <service> · down
 ```
+
+Or as an installed package, without a checkout (0.2.0 and later):
+
+```bash
+uv tool install git+https://github.com/alphacrack/devtoli    # or: pipx install git+https://github.com/alphacrack/devtoli
+devtoli up                      # the same supervisor; `devtoli --demo` for demo data, `devtoli --version`
+devtoli status                  # also: logs jobs -f · rollout <service> · down
+```
+
+An installed copy reads its settings from `.env` in the data directory (`~/devtoli/.env`, or the file `DEVTOLI_ENV_FILE` names) and carries the repo templates and scripts inside the package. Upgrade it with `uv tool upgrade devtoli` or `pipx upgrade devtoli`, then `devtoli rollout all`.
 
 The cockpit keeps its data (database, logs, memory, the clones of your repos) in `~/devtoli`, or in `~/.devtoli` when `~/devtoli` is this checkout itself; set `DEVTOLI_HOME` to put it elsewhere.
 
@@ -285,6 +297,7 @@ hub/app/
   ctl.py                  devtolictl: the cockpit's command line (scripts/devtolictl)
   memory.py               markdown memory per scope with SQLite FTS5 search; candidate/trusted notes
   private.py              owner-only files and masking of token-shaped strings before anything is stored
+  cli.py                  the `devtoli` and `devtolictl` commands of an installed package
   paths.py                where files live; settings and data from before the rename (DevHub) keep working
   demo.py                 demo GitHub, demo runner (canned transcript), demo workspace
   static/                 the cockpit: index.html, app.js, console.js, voice.js, world.js (Three.js, vendored), api.js, styles.css (no build step)
@@ -303,6 +316,7 @@ scripts/setup-voice.sh     whisper.cpp + models + self-test
 scripts/devtolictl          operate the cockpit from a terminal or the assistant
 scripts/devtoli             run the cockpit as services: up, status, rollout, reload, logs, down, launchd
 install.sh                 one-time setup: virtualenv, dependencies, .env
+pyproject.toml             the installable package: hub/app ships as `devtoli`, with templates and scripts inside
 docker-compose.yml         the hub in one container; Phoenix as an optional profile
 docs/                      ARCHITECTURE.md, COMPARISON.md, design/ (dated design notes)
 ```

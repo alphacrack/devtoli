@@ -16,14 +16,14 @@ from typing import Any, AsyncIterator
 
 from .private import redact
 from .store import Store, now
-from .paths import setting_dir
+from .paths import scripts_dir as shipped_scripts_dir, setting_dir
 
 TERMINAL = {"done", "blocked", "failed", "stopped", "interrupted"}
 STREAM_LIMIT = 16 * 1024 * 1024  # a single tool result line can be large
 HUB_ONLY_ENV = ("GITHUB_TOKEN", "GH_TOKEN", "DEVTOLI_TOKEN", "AGENT_GH_PAT")  # never handed to the agent
 SECRET_ENV = ("LLM_API_KEY",)  # the OpenHands engine's model key: never in any child's environment (it goes to the bridge over stdin)
 CLAUDE_ONLY_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN")  # Claude Code's login: never handed to an OpenHands run
-SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+SCRIPTS_DIR = shipped_scripts_dir()  # oh_bridge.py: the checkout's scripts/, or the copy inside the package
 ENGINES = ("claude", "openhands")
 
 

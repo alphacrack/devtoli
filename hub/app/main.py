@@ -26,10 +26,9 @@ from .runner import Runner, RunnerDraining
 from .store import Store
 from .voice import Voice, build_voice
 from .workspace import Workspace
-from .paths import database, setting_dir
+from .paths import bin_dir, database, env_file, setting_dir, templates_dir
 
 STATIC = Path(__file__).parent / "static"
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _static_version() -> str:
@@ -48,8 +47,8 @@ STATIC_VERSION = _static_version()
 
 def build_state() -> tuple:
     """Build the live or demo backends from the environment (and the repo's .env for native runs)."""
-    load_env(os.environ.get("DEVTOLI_ENV_FILE") or REPO_ROOT / ".env")
-    templates = Path(os.environ.get("DEVTOLI_TEMPLATES") or REPO_ROOT / "templates" / "repo")
+    load_env(env_file())
+    templates = templates_dir()
     settings_file = templates / ".claude" / "settings.json"
     data_dir = setting_dir("DATA", "data")
     workspace_dir = setting_dir("WORKSPACE", "repos")
@@ -60,14 +59,14 @@ def build_state() -> tuple:
         from .demo import DemoGitHub, DemoRunner, DemoWorkspace
 
         runner = DemoRunner(store)
-        runner.scripts_dir = str(REPO_ROOT / "scripts")
+        runner.scripts_dir = str(bin_dir())
         return DemoGitHub(), True, store, DemoWorkspace(workspace_dir), runner
     from .github import GitHub
 
     onboard_secrets = (os.environ.get("DEVTOLI_ONBOARD_SECRETS") or "1").strip().lower()  # 1 = private repos only, public = any repo, 0 = never
     ws = Workspace(workspace_dir, templates, set_secrets=onboard_secrets != "0", secrets_to_public=onboard_secrets == "public")
     runner = Runner(store, claude_bin=os.environ.get("CLAUDE_BIN", "claude"), max_parallel=max_parallel,
-                    settings_file=str(settings_file) if settings_file.exists() else None, scripts_dir=REPO_ROOT / "scripts")
+                    settings_file=str(settings_file) if settings_file.exists() else None, scripts_dir=bin_dir())
     return GitHub(), False, store, ws, runner
 
 
