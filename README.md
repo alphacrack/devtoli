@@ -4,6 +4,8 @@
 
 **Dev and his crew.** You talk to one assistant, Dev. He hands the work to named agents, they report back, and you watch them work your GitHub issues in a 3D office. It runs on your machine, on your own Claude Code login, across all your repos.
 
+[![devtoli - Featured on DevHunt](https://devhunt.org/badge/devtoli.svg)](https://devhunt.org/tool/devtoli)
+
 ![The devtoli cockpit: repos, the needs-you inbox, the pipeline board and the assistant](docs/assets/cockpit.jpg)
 
 - **One front desk.** Type or speak to Dev. Small things he does himself; real jobs go to a named worker ("Maya is reviewing PR 276, I'll report back"), and the report comes back to you in text and voice.
