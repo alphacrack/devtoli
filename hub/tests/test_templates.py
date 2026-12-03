@@ -167,6 +167,43 @@ def test_the_repos_own_pipeline_is_the_template():
     assert "".join(l for l in a.splitlines(True) if "hub/requirements-dev.txt" not in l) == b
 
 
+def _rule_matches(rule: str, command: str) -> bool:
+    """Claude Code's documented matching for a Bash(...) rule: `*` is any text, spaces included; a rule whose only `*`
+    is a trailing one after a space also matches the bare command; a rule without `*` is one exact command."""
+    pattern = rule[len("Bash("):-1]
+    if pattern.count("*") == 1 and pattern.endswith(" *") and command == pattern[:-2]:
+        return True
+    return re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), command) is not None
+
+
+def test_guarded_git_cannot_discard_uncommitted_work():
+    """In Checkout mode an agent works in the operator's own clone, and the stash is shared by every worktree."""
+    perms = json.loads((TEMPLATES / ".claude" / "settings.json").read_text())["permissions"]
+    allow, deny = ([r for r in perms[k] if r.startswith("Bash(")] for k in ("allow", "deny"))
+
+    def verdict(command: str) -> str:
+        if any(_rule_matches(r, command) for r in deny):
+            return "denied"
+        return "allowed" if any(_rule_matches(r, command) for r in allow) else "unlisted"
+
+    for command in ("git checkout -- .", "git checkout -- src/app.py", "git checkout HEAD -- src/app.py", "git checkout .",
+                    "git checkout main .", "git checkout -f main", "git checkout --force main", "git checkout main -f",
+                    "git switch -f main", "git switch --discard-changes main", "git switch main --discard-changes",
+                    "git restore .", "git restore -- src/app.py", "git restore --worktree src/app.py", "git restore -W .",
+                    "git restore --staged --worktree .", "git restore --source=HEAD --staged --worktree src/app.py",
+                    "git restore --staged -W .", "git stash pop", "git stash pop stash@{1}", "git stash drop",
+                    "git stash drop stash@{0}", "git stash clear", "git -C ../other checkout -- .",
+                    "git reset --hard HEAD", "git clean -fd"):
+        assert verdict(command) == "denied", command
+    for command in ("git checkout -b agent/7-fix", "git switch main", "git switch -c agent/7-fix", "git restore --staged src/app.py",
+                    "git restore --staged .", "git stash", "git stash push -m wip", "git stash list", "git stash show -p",
+                    "git stash apply", "git add -A", "git commit -m fix", "git status"):
+        assert verdict(command) == "allowed", command
+    # one command cannot tell a branch from a path, so the bare forms are not offered: `git switch` changes branches
+    for command in ("git checkout main", "git checkout src/app.py", "git restore src/app.py"):
+        assert verdict(command) == "unlisted", command
+
+
 def test_prompts_treat_issue_text_and_logs_as_data():
     for name in ("spec.md", "build.md", "triage.md"):
         text = (TEMPLATES / "prompts" / name).read_text()
