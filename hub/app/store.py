@@ -399,6 +399,12 @@ class Store:
             self.db.execute("INSERT INTO events (run_id, seq, ts, type, payload) VALUES (?, ?, ?, ?, ?)", (run_id, seq, now(), type, json.dumps(redact(payload or {}))))
         return seq
 
-    def events(self, run_id: str, after: int = 0) -> list[dict]:
-        rows = self.db.execute("SELECT seq, ts, type, payload FROM events WHERE run_id=? AND seq>? ORDER BY seq", (run_id, after))
+    def events(self, run_id: str, after: int = 0, limit: int | None = None) -> list[dict]:
+        if limit is None:
+            rows = self.db.execute("SELECT seq, ts, type, payload FROM events WHERE run_id=? AND seq>? ORDER BY seq", (run_id, after))
+        else:
+            rows = self.db.execute(
+                "SELECT seq, ts, type, payload FROM (SELECT seq, ts, type, payload FROM events WHERE run_id=? AND seq>? ORDER BY seq DESC LIMIT ?) ORDER BY seq",
+                (run_id, after, limit),
+            )
         return [{"seq": r["seq"], "ts": r["ts"], "type": r["type"], "payload": json.loads(r["payload"] or "{}")} for r in rows]
