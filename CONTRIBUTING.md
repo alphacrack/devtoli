@@ -61,6 +61,7 @@ The JavaScript has no build step and no bundler, so a missing import only fails 
 
 ```bash
 node --check hub/app/static/app.js
+node --test hub/tests/format.test.mjs
 ```
 
 Then load the page in demo mode and exercise what you changed.
