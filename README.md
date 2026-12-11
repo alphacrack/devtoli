@@ -267,6 +267,45 @@ Design and what is next (an agent server per repo under devtolid, MCP tools for 
 
 A run keeps streaming across a rollout: its events are in the store and `Last-Event-ID` reconnects pick up where they were; `stop` is forwarded to the instance that owns the run; a worker that finishes on a draining instance leaves its report in the store and the new front desk relays it. If an instance crashes, the supervisor marks only that instance's runs as interrupted and starts a replacement (it gives up after five crashes in two minutes and says so in `status`). GitHub Actions in this repo run the tests only; rollouts are always local.
 
+## Troubleshooting
+
+### Port 8080 is already in use
+
+- **What you see:** `scripts/devtoli up` fails to bind `127.0.0.1:8080` with `Address already in use` (or the browser opens an unrelated local server on `:8080`).
+- **Why:** Another process or an older `devtolid` supervisor instance is already listening on port 8080.
+- **Fix:** Stop the existing cockpit or start it on a different port:
+  ```bash
+  scripts/devtoli down
+  # or inspect what holds port 8080 and pick another port:
+  lsof -i :8080
+  scripts/devtoli up --port 8090
+  ```
+
+### No GitHub token / `gh` not logged in
+
+- **What you see:** `cockpit: no GitHub token found (.env, environment or gh login), starting on demo data` when running `scripts/devtoli up`, or `install.sh` prints `missing  gh`.
+- **Why:** Neither `GITHUB_TOKEN` (in `.env` or your shell environment) nor an active GitHub CLI session is available, so the cockpit falls back to demo data instead of loading your repositories.
+- **Fix:** Log in with the GitHub CLI (or set a fine-grained `GITHUB_TOKEN` in `.env`) and restart:
+  ```bash
+  gh auth login
+  scripts/devtoli down && scripts/devtoli up
+  ```
+
+### Claude Code not logged in
+
+- **What you see:** The status badge in the top-right corner of the cockpit shows `claude` as missing/unavailable, or local agent runs and assistant messages fail to start.
+- **Why:** The [Claude Code CLI](https://claude.com/claude-code) is not on `PATH`/or does not have an active login session (or `CLAUDE_CODE_OAUTH_TOKEN` in `.env` / `DEVTOLI_SHELL_RC`).
+- **Fix:** Install Claude Code if needed, sign in once, and reload the `jobs` service:
+  ```bash
+  claude login
+  scripts/devtoli rollout jobs
+  ```
+
+### `whisper.cpp` or the model is missing
+
+- **What you see:** Voice input falls back to the browser's speech recognition (or `/api/health` reports/voice `stt.available: false`) instead of transcribing locally.
+- **Why:** `uݡ����ȵ��������ݡ����ȵ͕�ٕɀ�������������ȁѡ��������������������ѽ��������̽�������ɝ���̵��ɉ��������䁑���ձФ��́��Ё���х�����(������訨�Iո�ѡ��ٽ����͕����͍ɥ�Ѐ��ȁ����Ё�YQ=1%}]!%MAI}5=1��Ѽ�������ѥ�����������������������������ـ������ɽ�����Ёѡ���ٽ�����͕�٥���(�������͠(��͍ɥ��͕̽����ٽ����͠(��͍ɥ��̽���ѽ���ɽ����Ёٽ���(�����((�����͕�٥����́������Ʌ͠�����((����]��Ё�ԁ͕�訨��͍ɥ��̽���ѽ����х��̀�ɕ����́��͕�٥�����������ɕ���ѕ��䁅���ѡ�������٥ͽȁ��ٕ́�����ѕȁ��ٔ��Ʌ͡�́����ݼ�����ѕ̸(����]��訨�=������ѡ��ݽɭ�ȁ͕�٥��̀����ѕ݅倰����ɕ�������̀���ȁ�ٽ�������́��ѥ�������х������Ք�Ѽ������ͥ������������䰁��������ـ�͕�ѥ�����ȁ�չѥ����ፕ�ѥ���(������訨�%�����Ёѡ���Ʌ͡����͕�٥���́���������а����ѡ��չ��ɱ她����ɽȰ�����ɽ����Ё��Ё������(�������͠(��͍ɥ��̽���ѽ������̀�͕�٥�������������͕�٥���聝�ѕ݅����ɔ�����́�ٽ���(��͍ɥ��̽���ѽ���ɽ����Ѐ�͕�٥���(�����((����5��ͥ���٥��Յ���؀���Ո��ٕ�ـ�((����]��Ё�ԁ͕�訨��9��٥��Յ���؁�Ё�Ո��ٕ�؁�и�Iո������х���͠�����и����ݡ����չ������͍ɥ��̽���ѽ�������(����]��訨�Q�������ѥ������������䁥��х���ѥ�����́��Ё������ո��и(������訨�Iո�ѡ�����х���ȁ͍ɥ�Ѐ�ɕ�եɕ́A�ѡ���̸�Ĭ��(�������͠(�������х���͠(�����
+
 ## Develop
 
 ```bash
