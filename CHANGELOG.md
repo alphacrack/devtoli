@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - Guarded mode refuses the git commands that discard uncommitted work: `git checkout -- <path>`, `git checkout .`, forced `checkout` and `switch`, `git restore` of the working tree, and `git stash pop`, `drop` and `clear`. Bare `git checkout <name>` and `git restore <path>` are no longer on the allow list, because one pattern cannot tell a branch from a file; agents use `git switch`, `git checkout -b` and `git restore --staged`. `git -C` is refused as well. Reported in [#53](https://github.com/alphacrack/devtoli/issues/53).
+- Secret masking in stored and streamed run transcripts now also covers Stripe secret and restricted keys (`sk_live_`, `rk_live_`, `sk_test_`), JWTs (Supabase `service_role` keys among them), PEM private key blocks, and the password of a connection URL (`postgres://app:[redacted]@db/prod`; scheme, user and host stay readable) (#55).
 
 ## [0.1.0] - 2026-12-01
 

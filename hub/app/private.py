@@ -41,8 +41,15 @@ _TOKEN = re.compile(
     r"|(xox[abprs]-[A-Za-z0-9]{4})[A-Za-z0-9-]{10,}"               # Slack
     r"|(AKIA[0-9A-Z]{4})[0-9A-Z]{12}"                              # AWS access key ids
     r"|(sk-(?:proj-)?[A-Za-z0-9]{4})[A-Za-z0-9_-]{28,}"            # OpenAI-style keys
+    r"|([sr]k_(?:live|test)_[A-Za-z0-9]{4})[A-Za-z0-9]{16,}"       # Stripe secret and restricted keys
+    r"|(eyJ[A-Za-z0-9_-]{5})[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"  # JWTs (Supabase service_role keys among them)
+    r"|(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)"  # PEM private keys, to the end if cut off
     r")"
+    # Not matched by shape: AWS secret access keys are 40 base64 characters with no prefix, which cannot be told from
+    # other base64 (hashes, ids) without masking a lot of ordinary text.
 )
+# The password of a connection URL (scheme://user:password@host): only the password goes, so the URL stays readable.
+_URL_PASSWORD = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:)[^\s@/]+(?=@)")
 SECRET_ENV_NAMES = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "AGENT_GH_PAT", "LLM_API_KEY",
                     "DEVTOLI_TOKEN", "DEVHUB_TOKEN", "PHOENIX_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY")
 
@@ -55,7 +62,9 @@ def redact_text(text: str, known: list[str] | None = None) -> str:
     for value in (_known_values() if known is None else known):
         if value in text:
             text = text.replace(value, "[redacted]")
-    return _TOKEN.sub(lambda m: next(g for g in m.groups() if g) + "…[redacted]", text)
+    text = _TOKEN.sub(lambda m: next(g for g in m.groups() if g) + "…[redacted]", text)
+    # a password that was a known token shape is already masked with its prefix kept ("ghp_a1B2…[redacted]"): leave it
+    return _URL_PASSWORD.sub(lambda m: m.group(0) if m.group(0).endswith("[redacted]") else m.group(1) + "[redacted]", text)
 
 
 def redact(value: Any, known: list[str] | None = None) -> Any:
