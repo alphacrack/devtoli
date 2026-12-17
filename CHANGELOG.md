@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Screen-reader announcements in the cockpit: toasts are a polite live region (error toasts use `role="alert"`) and the chat log uses `role="log"`, so assistant replies and errors are read out (#48).
 - Installable package: `uvx devtoli --demo`, `uv tool install devtoli` or `pipx install devtoli` start the cockpit without a checkout. The wheel carries the dashboard, the repo templates and the scripts the runner calls. Settings then come from `.env` in the data directory (`~/devtoli/.env`).
 - `devtoli` and `devtolictl` commands for installed copies, and `devtoli --version`.
+- A project site for GitHub Pages in `docs/`: `index.html` and `site.css`, plain HTML in the cockpit's colours, served from `main` / `/docs` (#130).
 
 ### Changed
 

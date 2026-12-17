@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>devtoli: a local cockpit for Claude Code agents across your GitHub repos</title>
+  <meta name="description" content="Talk to one assistant, Dev. He hands the work to named Claude Code agents, they report back, and you watch them work your GitHub issues. Runs on your machine, on your own Claude Code login. MIT licensed.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="devtoli: Dev and his crew">
+  <meta property="og:description" content="A local cockpit for headless Claude Code agents across your GitHub repos: one front desk, a needs-you inbox, a label pipeline in GitHub Actions and a 3D office.">
+  <meta property="og:image" content="https://alphacrack.github.io/devtoli/assets/cockpit.jpg">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><span class="mark" aria-hidden="true">◆</span> devtoli</a>
+      <nav aria-label="Site">
+        <a href="#start">Get started</a>
+        <a href="#pipeline">Pipeline</a>
+        <a href="#safety">Safety</a>
+        <a href="https://github.com/alphacrack/devtoli">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Open source · MIT · runs on your machine</p>
+        <h1>Dev and his crew <em>work your GitHub issues.</em></h1>
+        <p class="lede">You talk to one assistant, Dev. He hands the work to named Claude Code agents, they report back, and you watch them work in a 3D office. It runs locally, on your own Claude Code login, across all your repos.</p>
+        <div class="cta">
+          <a class="btn primary" href="#start">Try the demo in two minutes</a>
+          <a class="btn" href="https://github.com/alphacrack/devtoli">Star on GitHub</a>
+          <a class="btn" href="https://github.com/alphacrack/devtoli/releases">Releases</a>
+        </div>
+        <figure class="shot">
+          <img src="assets/cockpit.jpg" width="800" height="500" alt="The devtoli cockpit: the repos rail on the left, the needs-you inbox across the top, the pipeline board in the middle and the assistant on the right">
+          <figcaption>The cockpit: repos, the needs-you inbox, the pipeline board and the assistant.</figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <section aria-labelledby="what">
+      <div class="wrap">
+        <h2 id="what">What you get</h2>
+        <p class="sub">One screen for every repo you own, and agents that do the work while GitHub stays the system of record.</p>
+        <div class="grid">
+          <div class="card">
+            <h3>One front desk</h3>
+            <p>Type or speak to Dev. Small things he does himself; real jobs go to a named worker ("Maya is reviewing PR 276, I'll report back"), and the report comes back in text and voice.</p>
+          </div>
+          <div class="card">
+            <h3>Every repo in one place</h3>
+            <p>A "needs you" inbox, a readiness score per repo, one-click onboarding, and every agent run with its live stream, diff and cost.</p>
+          </div>
+          <div class="card">
+            <h3>GitHub is the record</h3>
+            <p>Issues are stories, labels are the pipeline, pull requests close issues. The pipeline runs in GitHub Actions, so it keeps working with your laptop closed.</p>
+          </div>
+          <div class="card">
+            <h3>Local and inspectable</h3>
+            <p>Python and plain JavaScript with no build step, SQLite and markdown for state, speech-to-text on your own machine.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="start" id="start">
+      <div class="wrap">
+        <h2>Get started</h2>
+        <p class="sub">Demo mode needs no GitHub token and no Claude login: three repos, work at every pipeline stage and a scripted agent, so every button works and nothing leaves your machine.</p>
+        <div class="tabs">
+          <div class="card">
+            <h3>From a checkout</h3>
+            <p>A virtualenv, the dependencies, then the cockpit on demo data.</p>
+<pre><code>git clone https://github.com/alphacrack/devtoli
+cd devtoli
+./install.sh --demo
+open http://127.0.0.1:8080</code></pre>
+          </div>
+          <div class="card">
+            <h3>With uv, nothing to clone</h3>
+            <p>The same demo straight from the repository.</p>
+<pre><code>uvx --from git+https://github.com/alphacrack/devtoli \
+  devtoli --demo</code></pre>
+          </div>
+          <div class="card">
+            <h3>Installed, for real work</h3>
+            <p>An installed copy reads its settings from <code>~/devtoli/.env</code>.</p>
+<pre><code>uv tool install git+https://github.com/alphacrack/devtoli
+<span class="c"># or: pipx install git+https://github.com/alphacrack/devtoli</span>
+gh auth login
+claude login
+devtoli up</code></pre>
+          </div>
+        </div>
+        <p class="note"><strong>Requirements:</strong> Python 3.11+ and git; for live use the <a href="https://cli.github.com">GitHub CLI</a> and <a href="https://claude.com/claude-code">Claude Code</a>. macOS and Linux. Local voice needs whisper.cpp. Windows is not supported.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="pipeline" id="pipeline">
+      <div class="wrap">
+        <h2>The label pipeline</h2>
+        <p class="sub">Onboarding gives a repo six workflows and six labels. Labels are the only coordination: every surface shows the same truth, and you can always fall back to the GitHub UI.</p>
+        <ol class="steps">
+          <li><span class="label">story</span><p>You write a user story with the issue template, or use Delegate task in the cockpit.</p></li>
+          <li><span class="label">agent:spec</span><p>Claude Code reads the issue as it was when you labelled it and writes an OpenSpec proposal.</p></li>
+          <li><span class="label">spec:ready</span><p>The proposal is posted on the issue and pushed to a branch. It waits for you.</p></li>
+          <li><span class="label">agent:build</span><p>Your approval. Only a human adds this label; nothing in the system sets it on its own.</p></li>
+          <li><span class="label">agent:pr</span><p>The agent implements the proposal and a pull request with <code>Closes #n</code> arrives.</p></li>
+        </ol>
+        <p class="note">An agent that needs an answer sets <span class="label">agent:blocked</span> and asks on the issue. It shows up in your needs-you inbox.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="world">
+      <div class="wrap split">
+        <div>
+          <h2 id="world">Watch them work</h2>
+          <p>The World view is a 3D office: Dev at the front desk, one room per repo, and every run a person. Agents walk to their repo's room, workers are briefed at the counter, sit at a desk, come back to report and wait in the lounge.</p>
+          <p>Hover a person to read their last lines; click to open the run's live console with its diff, cost and a Stop button.</p>
+        </div>
+        <figure class="shot">
+          <img src="assets/world.jpg" width="800" height="502" alt="The 3D office: Dev at the reception desk, rooms along a central aisle, one per repo, with agents walking to their desks" loading="lazy">
+          <figcaption>The office, one room per repo.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="safety" id="safety">
+      <div class="wrap split">
+        <div>
+          <h2>Safety model, in short</h2>
+          <p>devtoli starts programs on your machine and acts on GitHub as you. Read <a href="https://github.com/alphacrack/devtoli/blob/main/SECURITY.md">SECURITY.md</a> before pointing it at real repos.</p>
+        </div>
+        <ul>
+          <li><strong>Local only.</strong> Every service binds to 127.0.0.1 and checks the Host and Origin of each request.</li>
+          <li><strong>Guarded by default.</strong> Agents get an allow list (tests, local git, read-only <code>gh</code>) and a deny list: no push, no merge, no secrets, no <code>.github/</code> edits.</li>
+          <li><strong>A workflow that runs an agent cannot write.</strong> It has a read-only token; a separate workflow that executes nothing the agent produced pushes and comments.</li>
+          <li><strong>Other people's text is data.</strong> Issues are marked untrusted and strangers' comments are dropped. Label only issues you have read.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>devtoli · MIT licensed</span>
+      <nav aria-label="Documentation">
+        <a href="https://github.com/alphacrack/devtoli#readme">README</a>
+        <a href="ARCHITECTURE.html">Architecture</a>
+        <a href="COMPARISON.html">Compared with other tools</a>
+        <a href="https://github.com/alphacrack/devtoli/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/alphacrack/devtoli/issues">Issues</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

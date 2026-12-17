@@ -6,6 +6,8 @@
 
 [![devtoli - Featured on DevHunt](https://devhunt.org/badge/devtoli.svg)](https://devhunt.org/tool/devtoli)
 
+Project site: [alphacrack.github.io/devtoli](https://alphacrack.github.io/devtoli/)
+
 ![The devtoli cockpit: repos, the needs-you inbox, the pipeline board and the assistant](docs/assets/cockpit.jpg)
 
 - **One front desk.** Type or speak to Dev. Small things he does himself; real jobs go to a named worker ("Maya is reviewing PR 276, I'll report back"), and the report comes back to you in text and voice.
