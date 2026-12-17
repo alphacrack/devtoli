@@ -155,6 +155,7 @@ export function toast(text, bad = false) {
   try { toastHook?.(text, bad); } catch {}
   const el = document.createElement("div");
   el.className = `toast${bad ? " bad" : ""}`;
+  if (bad) el.setAttribute("role", "alert");
   el.textContent = text;
   document.getElementById("toasts").appendChild(el);
   setTimeout(() => el.remove(), bad ? 7000 : 3500);
