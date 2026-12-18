@@ -4,10 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-18
 
 ### Added
 
+- A `node --test` suite for the dashboard's formatting helpers and markdown renderer, which now live in `hub/app/static/format.js` (#44).
+- A test that fails when a `DEVTOLI_*` setting is missing from `.env.example`; `DEVTOLI_HOME` is listed there now (#120).
 - Screen-reader announcements in the cockpit: toasts are a polite live region (error toasts use `role="alert"`) and the chat log uses `role="log"`, so assistant replies and errors are read out (#48).
 - Installable package: `uvx devtoli --demo`, `uv tool install devtoli` or `pipx install devtoli` start the cockpit without a checkout. The wheel carries the dashboard, the repo templates and the scripts the runner calls. Settings then come from `.env` in the data directory (`~/devtoli/.env`).
 - `devtoli` and `devtolictl` commands for installed copies, and `devtoli --version`.
@@ -15,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `/api/runs/live` reads only the last 40 events of each run in SQL instead of decoding its whole history (#43).
 - The supervisor starts its services under the package's real name, so the same code runs from a checkout (`app`) and from the wheel (`devtoli`). `devtoli update` on an installed copy points to the package manager; `devtoli launchd install` starts the installed command.
 - Opening a run's Diff no longer touches its worktree: no `git add -N` and no `git reset`, so what the agent staged stays staged, and git does not refresh the index either. The uncommitted part is now diffed against `HEAD`, so staged changes show too, and untracked files are rendered one by one (#70).
 
