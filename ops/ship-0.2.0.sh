@@ -68,17 +68,37 @@ trap cleanup EXIT
 # ---------- helpers ----------
 pr_state() { gh pr view "$1" -R "$REPO" --json state --jq .state; }
 
-# Wait until the PR has checks, then until they finish; fail if any fails.
+# The Claude review job is advisory (not a required check) and fails at once when the repo has no ANTHROPIC_API_KEY or
+# CLAUDE_CODE_OAUTH_TOKEN secret: it is reported, never waited on. Every other check (tests, lint) must pass.
+ADVISORY_CHECKS='["review"]'
+
+# The checks of a PR that are not advisory and are in the given bucket (pending, fail, cancel, pass, skipping), by name.
+checks_in() {
+  gh pr checks "$1" -R "$REPO" --json name,bucket \
+    --jq "[.[] | select((.name | IN(${ADVISORY_CHECKS}[]) | not) and .bucket == \"$2\") | .name] | join(\", \")" 2>/dev/null || true
+}
+
+# Wait until the PR has checks, then until the ones that count finish; fail if any of them fails.
 wait_green() {
-  local pr=$1 n
+  local pr=$1 n pending failed advisory
   ((DRY)) && { note "(dry run) would wait for the checks of #$pr"; return; }
   for _ in $(seq 1 30); do
-    n=$(gh pr checks "$pr" -R "$REPO" --json name --jq length 2>/dev/null || echo 0)
-    ((n > 0)) && break
+    n=$(gh pr checks "$pr" -R "$REPO" --json name --jq length 2>/dev/null || true)
+    ((${n:-0} > 0)) && break
     sleep 10
   done
-  ((n > 0)) || die "#$pr has no checks after 5 minutes; look at it on GitHub"
-  gh pr checks "$pr" -R "$REPO" --watch --interval 20 --fail-fast || die "CI is not green on #$pr: $(gh pr view "$pr" -R "$REPO" --json url --jq .url)"
+  ((${n:-0} > 0)) || die "#$pr has no checks after 5 minutes; look at it on GitHub"
+  for _ in $(seq 1 120); do  # up to 40 minutes
+    pending=$(checks_in "$pr" pending)
+    [[ -z $pending ]] && break
+    sleep 20
+  done
+  [[ -z $pending ]] || die "checks of #$pr still running after 40 minutes ($pending)"
+  failed=$(checks_in "$pr" fail)$(checks_in "$pr" cancel)
+  [[ -z $failed ]] || die "CI is not green on #$pr ($failed): $(gh pr view "$pr" -R "$REPO" --json url --jq .url)"
+  advisory=$(gh pr checks "$pr" -R "$REPO" --json name,bucket \
+    --jq "[.[] | select((.name | IN(${ADVISORY_CHECKS}[])) and .bucket == \"fail\") | .name] | join(\", \")" 2>/dev/null || true)
+  [[ -n $advisory ]] && note "#$pr: advisory check failed ($advisory), not blocking; it needs an Anthropic secret on the repo"
   note "#$pr is green"
 }
 
