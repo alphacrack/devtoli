@@ -82,12 +82,14 @@ wait_green() {
   note "#$pr is green"
 }
 
-# Approve the workflow runs a first-time contributor's PR is waiting on ("action_required").
+# Approve the workflow runs a first-time contributor's PR is waiting on ("action_required"), but only those for the
+# commit that was reviewed: runs of older commits, or of another fork's branch with the same name, stay unapproved.
 approve_fork_runs() {
-  local pr=$1 head ids id
+  local pr=$1 sha=$2 head ids id
   head=$(gh pr view "$pr" -R "$REPO" --json headRefName --jq .headRefName)
-  ids=$(gh run list -R "$REPO" --branch "$head" --status action_required --json databaseId --jq '.[].databaseId')
-  [[ -z $ids ]] && { note "#$pr: no runs waiting for approval"; return; }
+  ids=$(gh run list -R "$REPO" --branch "$head" --status action_required --json databaseId,headSha \
+        --jq ".[] | select(.headSha == \"$sha\") | .databaseId")
+  [[ -z $ids ]] && { note "#$pr: no runs of $sha waiting for approval"; return; }
   for id in $ids; do run gh api -X POST "repos/$REPO/actions/runs/$id/approve" --silent; done
 }
 
@@ -126,7 +128,7 @@ if stage_on prs; then
     [[ $state == OPEN ]] || die "#$pr is $state"
     head=$(gh pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid)
     [[ $head == "$sha" ]] || die "#$pr moved since review ($sha -> $head): read the new commits, then update REVIEWED_PRS"
-    approve_fork_runs "$pr"
+    approve_fork_runs "$pr" "$sha"
     wait_green "$pr"
     run gh pr merge "$pr" -R "$REPO" --squash --match-head-commit "$sha"
   done
