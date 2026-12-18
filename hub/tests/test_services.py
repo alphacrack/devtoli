@@ -149,8 +149,10 @@ def test_events_of_a_run_executed_elsewhere_are_followed_in_the_store(api):
         time.sleep(0.3)
         store.append_event(run["id"], "assistant", {"blocks": [{"type": "text", "text": "working"}]})
         time.sleep(0.3)
-        store.update_run(run["id"], status="done", cost_usd=0.5, ended_at="now")
+        # the runner's order: the result event is written before the run is marked done, so a follower that sees
+        # "done" has every event (the other order raced: the follower could end between the two writes)
         store.append_event(run["id"], "result", {"subtype": "success"})
+        store.update_run(run["id"], status="done", cost_usd=0.5, ended_at="now")
 
     threading.Thread(target=elsewhere).start()
     events = _sse(api, f"/api/runs/{run['id']}/events")

@@ -216,7 +216,7 @@ if stage_on release; then
       new_worktree "$RELEASE_BRANCH"
       ( cd "$WT" && run git rebase -q origin/main ) || die "$RELEASE_BRANCH does not rebase cleanly; resolve it in $WT"
       today=$(date +%Y-%m-%d)
-      if ! grep -q "^## \[$VERSION\] - $today" "$WT/CHANGELOG.md"; then
+      if grep -q "^## \[$VERSION\] - Unreleased" "$WT/CHANGELOG.md"; then  # dated already on an earlier run: leave it
         ((DRY)) && note "(dry run) would date the $VERSION section $today and add the contributed changes" || \
         python3 - "$WT/CHANGELOG.md" "$VERSION" "$today" <<'PY'
 import re
