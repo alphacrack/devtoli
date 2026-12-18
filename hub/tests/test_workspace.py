@@ -111,6 +111,35 @@ async def test_worktree_unique_and_diff_and_pr(ws):
     assert (await ws._run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{b2}"], cwd=repo, check=False))[0] != 0  # deleted: nothing on it
 
 
+async def test_diff_leaves_the_index_as_the_agent_left_it(ws):
+    await ws.clone("me/app", log)
+    p, _ = await ws.worktree_add("me/app", "Stage things", log)
+    (p / "staged.txt").write_text("s\n")
+    await ws._run(["git", "add", "staged.txt"], cwd=p)
+    dotgit = p / ".git"  # a worktree's .git is a file naming its own git dir
+    gitdir = Path(dotgit.read_text().split(":", 1)[1].strip())
+    before = (gitdir / "index").read_bytes()
+    d = await ws.diff(p, "main")
+    assert (gitdir / "index").read_bytes() == before  # not even a stat refresh
+    _, staged, _ = await ws._run(["git", "diff", "--cached", "--name-only"], cwd=p)
+    assert staged.split() == ["staged.txt"]  # still staged afterwards
+    assert d["files"] == ["staged.txt"] and "+s" in d["patch"] and d["uncommitted"] is True
+
+
+async def test_diff_shows_untracked_files_without_adding_them(ws):
+    await ws.clone("me/app", log)
+    p, _ = await ws.worktree_add("me/app", "Untracked", log)
+    (p / "sub").mkdir()
+    (p / "sub" / "new file.txt").write_text("hello\n")
+    (p / ".gitignore").write_text("ignored.log\n")
+    (p / "ignored.log").write_text("noise\n")
+    d = await ws.diff(p, "main")
+    assert d["files"] == [".gitignore", "sub/new file.txt"]
+    assert "+hello" in d["patch"] and "noise" not in d["patch"] and "sub/new file.txt" in d["stat"]
+    _, status, _ = await ws._run(["git", "status", "--porcelain"], cwd=p)
+    assert "?? sub/" in status and "A " not in status  # still untracked, no intent-to-add left behind
+
+
 async def test_detect_stack_node_python_go(tmp_path):
     (tmp_path / "package.json").write_text('{"scripts":{"test":"vitest run","lint":"eslint .","build":"tsc"}}')
     s = Workspace.detect_stack(tmp_path)

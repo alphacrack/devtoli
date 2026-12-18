@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The supervisor starts its services under the package's real name, so the same code runs from a checkout (`app`) and from the wheel (`devtoli`). `devtoli update` on an installed copy points to the package manager; `devtoli launchd install` starts the installed command.
+- Opening a run's Diff no longer touches its worktree: no `git add -N` and no `git reset`, so what the agent staged stays staged, and git does not refresh the index either. The uncommitted part is now diffed against `HEAD`, so staged changes show too, and untracked files are rendered one by one (#70).
 
 ### Security
 

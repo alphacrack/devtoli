@@ -169,15 +169,28 @@ class Workspace:
     async def diff(self, cwd: Path, base: str) -> dict:
         code, _, _ = await self._run(self._git("rev-parse", "--verify", "-q", f"origin/{base}"), cwd=cwd, check=False)
         ref = f"origin/{base}" if code == 0 else base
-        _, stat, _ = await self._run(self._git("diff", "--stat", f"{ref}...HEAD"), cwd=cwd, check=False)
-        _, committed, _ = await self._run(self._git("diff", f"{ref}...HEAD"), cwd=cwd, check=False)
-        _, names, _ = await self._run(self._git("diff", "--name-only", f"{ref}...HEAD"), cwd=cwd, check=False)
-        await self._run(self._git("add", "-N", "."), cwd=cwd, check=False)  # intent-to-add so new files show in the diff
-        _, uncommitted, _ = await self._run(self._git("diff"), cwd=cwd, check=False)
-        _, unames, _ = await self._run(self._git("diff", "--name-only"), cwd=cwd, check=False)
-        _, ustat, _ = await self._run(self._git("diff", "--stat"), cwd=cwd, check=False)
-        await self._run(self._git("reset", "-q"), cwd=cwd, check=False)
-        files = sorted({f for f in (names + unames).splitlines() if f.strip()})
+        # Read only: looking at the work must never change it. Nothing here writes the index or the working tree, and
+        # --no-optional-locks stops git from refreshing the index's stat cache on the way.
+        def git(*args: str) -> list[str]:
+            return self._git("--no-optional-locks", *args)
+
+        _, stat, _ = await self._run(git("diff", "--stat", f"{ref}...HEAD"), cwd=cwd, check=False)
+        _, committed, _ = await self._run(git("diff", f"{ref}...HEAD"), cwd=cwd, check=False)
+        _, names, _ = await self._run(git("diff", "--name-only", f"{ref}...HEAD"), cwd=cwd, check=False)
+        # against HEAD, so what the agent staged shows as well as what it did not
+        _, uncommitted, _ = await self._run(git("diff", "HEAD"), cwd=cwd, check=False)
+        _, unames, _ = await self._run(git("diff", "--name-only", "HEAD"), cwd=cwd, check=False)
+        _, ustat, _ = await self._run(git("diff", "--stat", "HEAD"), cwd=cwd, check=False)
+        _, untracked, _ = await self._run(git("ls-files", "-z", "--others", "--exclude-standard"), cwd=cwd, check=False)
+        new_files = [f for f in untracked.split("\0") if f]
+        for f in new_files:  # exit code 1 means "there are differences", which is the point
+            if len(committed) + len(uncommitted) > PATCH_LIMIT:
+                break  # the patch is cut there anyway; the rest are still listed in files
+            _, one, _ = await self._run(git("diff", "--no-index", "--", "/dev/null", f), cwd=cwd, check=False)
+            _, one_stat, _ = await self._run(git("diff", "--no-index", "--stat", "--", "/dev/null", f), cwd=cwd, check=False)
+            uncommitted += one
+            ustat += one_stat
+        files = sorted({f for f in (names + unames).splitlines() if f.strip()} | set(new_files))
         patch = committed + ("\n# --- uncommitted ---\n" + uncommitted if uncommitted.strip() else "")
         if len(patch) > PATCH_LIMIT:
             patch = patch[:PATCH_LIMIT] + f"\n… truncated ({len(patch) - PATCH_LIMIT} more chars)"
