@@ -381,6 +381,59 @@ def test_redact_masks_known_secrets_and_token_shapes(monkeypatch):
     assert redact("?token=a-token-set-under-the-old-name") == "?token=[redacted]"
 
 
+def test_redact_masks_stripe_keys():
+    from app.private import redact
+    live = "sk_live_" + "51HxQ2" * 8
+    restricted = "rk_live_" + "Ab12Cd34" * 4
+    test_key = "sk_test_" + "Zy98Xw76" * 4
+    out = redact(f"STRIPE_KEY={live} and {restricted}, in CI {test_key}", known=[])
+    assert live not in out and restricted not in out and test_key not in out
+    assert "sk_live_51Hx…[redacted]" in out and "rk_live_Ab12…[redacted]" in out and "sk_test_Zy98…[redacted]" in out
+
+
+def test_redact_masks_jwts():
+    from app.private import redact
+    jwt = ("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+           ".eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoic3VwYWJhc2UifQ"
+           ".dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+    out = redact(f"SUPABASE_SERVICE_ROLE_KEY={jwt}", known=[])
+    assert jwt not in out and "dBjftJeZ4CVP" not in out
+    assert out == "SUPABASE_SERVICE_ROLE_KEY=eyJhbGci…[redacted]"
+
+
+def test_redact_masks_private_key_blocks():
+    from app.private import redact
+    body = "MIIEowIBAAKCAQEA" + "q8Zx" * 30
+    block = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n{body}\n-----END RSA PRIVATE KEY-----"
+    out = redact(f"cat id_rsa\n{block}\ndone", known=[])
+    assert body not in out
+    assert out == "cat id_rsa\n-----BEGIN RSA PRIVATE KEY-----…[redacted]\ndone"
+    # a block cut off before its END line (a truncated tool result) is still masked to the end
+    cut = redact(f"-----BEGIN OPENSSH PRIVATE KEY-----\n{body}", known=[])
+    assert body not in cut and cut == "-----BEGIN OPENSSH PRIVATE KEY-----…[redacted]"
+
+
+def test_redact_masks_only_the_password_of_a_connection_url():
+    from app.private import redact
+    out = redact("DATABASE_URL=postgres://app:s3cr3t-P4ss!word@db.internal:5432/prod", known=[])
+    assert "s3cr3t" not in out
+    assert out == "DATABASE_URL=postgres://app:[redacted]@db.internal:5432/prod"
+    assert redact("redis://:hunter2hunter2@cache:6379/0", known=[]) == "redis://:[redacted]@cache:6379/0"
+    # a password that is itself a known token keeps the token's readable prefix
+    gh = "ghs_" + "Q7w8" * 9
+    assert redact(f"https://x-access-token:{gh}@github.com/me/app", known=[]) == "https://x-access-token:ghs_Q7w8…[redacted]@github.com/me/app"
+
+
+def test_redact_leaves_look_alikes_of_the_new_shapes_alone():
+    from app.private import redact
+    for plain in ("see https://example.com:8080/docs/page?q=1#top for details",
+                  "clone ssh://git@github.com/alphacrack/devtoli.git or git@github.com:alphacrack/devtoli.git",
+                  "a JWT header always starts with eyJ, that is base64 for a brace",
+                  "use an sk_test key in tests, never an sk_live one",
+                  "the -----BEGIN PUBLIC KEY----- block is fine to share"):
+        assert redact(plain, known=[]) == plain
+
+
 async def test_events_are_redacted_before_they_are_stored_or_streamed(store, runner):
     run = store.insert_run(repo="me/app", kind="agent", prompt="x")
     runner._tasks[run["id"]] = asyncio.get_running_loop().create_future()  # looks in flight, so the subscription is live
