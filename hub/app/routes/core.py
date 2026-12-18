@@ -235,7 +235,7 @@ async def live_runs(request: Request):
         active = r["status"] in ("running", "queued")
         if not active and (r.get("ended_at") or "") < cutoff:
             continue
-        lines = compact(s.store.events(r["id"])[-40:])
+        lines = compact(s.store.events(r["id"], limit=40))
         out.append({"id": r["id"], "kind": r.get("kind"), "status": r["status"], "repo": r["repo"], "title": r.get("title"),
                     "agent_name": r.get("agent_name"), "assistant": r.get("kind") == "chat", "parent_id": r.get("parent_id"),
                     "report_of": r.get("report_of"), "lines": lines, "last": lines[-1] if lines else "", "cost_usd": r.get("cost_usd")})
