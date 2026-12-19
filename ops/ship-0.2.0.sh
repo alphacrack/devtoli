@@ -68,38 +68,69 @@ trap cleanup EXIT
 # ---------- helpers ----------
 pr_state() { gh pr view "$1" -R "$REPO" --json state --jq .state; }
 
-# The Claude review job is advisory (not a required check) and fails at once when the repo has no ANTHROPIC_API_KEY or
-# CLAUDE_CODE_OAUTH_TOKEN secret: it is reported, never waited on. Every other check (tests, lint) must pass.
+# These checks must exist and pass before a merge. Any other check must not fail either, except the Claude review job,
+# which is advisory: it fails at once when the repo has no Anthropic secret, so it is reported and never waited on.
+REQUIRED_CHECKS='["lint", "tests (3.11)", "tests (3.13)"]'
 ADVISORY_CHECKS='["review"]'
 
-# The checks of a PR that are not advisory and are in the given bucket (pending, fail, cancel, pass, skipping), by name.
-checks_in() {
-  gh pr checks "$1" -R "$REPO" --json name,bucket \
-    --jq "[.[] | select((.name | IN(${ADVISORY_CHECKS}[]) | not) and .bucket == \"$2\") | .name] | join(\", \")" 2>/dev/null || true
+# One line, "failed|waiting|advisory", each a list of check names. No output means gh failed: the caller must retry.
+check_summary() {
+  gh pr checks "$1" -R "$REPO" --json name,bucket --jq "
+    ($REQUIRED_CHECKS) as \$required | ($ADVISORY_CHECKS) as \$advisory
+    | map(select(.name as \$n | \$advisory | index(\$n) | not)) as \$counted
+    | [ (\$counted | map(select(.bucket == \"fail\" or .bucket == \"cancel\") | .name)),
+        ((\$counted | map(select(.bucket == \"pending\") | .name))
+          + (\$required - (\$counted | map(select(.bucket == \"pass\") | .name))) | unique),
+        (map(select(.bucket == \"fail\" and (.name as \$n | \$advisory | index(\$n))) | .name)) ]
+    | map(join(\", \")) | join(\"|\")" 2>/dev/null || true
 }
 
-# Wait until the PR has checks, then until the ones that count finish; fail if any of them fails.
+# wait_green <pr> <sha>: wait until that commit is the PR's head and its required checks have all passed.
 wait_green() {
-  local pr=$1 n pending failed advisory
+  local pr=$1 sha=$2 head summary failed waiting="no answer from GitHub yet" advisory
   ((DRY)) && { note "(dry run) would wait for the checks of #$pr"; return; }
-  for _ in $(seq 1 30); do
-    n=$(gh pr checks "$pr" -R "$REPO" --json name --jq length 2>/dev/null || true)
-    ((${n:-0} > 0)) && break
-    sleep 10
-  done
-  ((${n:-0} > 0)) || die "#$pr has no checks after 5 minutes; look at it on GitHub"
-  for _ in $(seq 1 120); do  # up to 40 minutes
-    pending=$(checks_in "$pr" pending)
-    [[ -z $pending ]] && break
+  note "waiting for the checks of #$pr"
+  for _ in $(seq 1 120); do  # up to about 40 minutes
+    head=$(gh pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid 2>/dev/null || true)
+    summary=""
+    [[ $head == "$sha" ]] && summary=$(check_summary "$pr")
+    if [[ -n $summary ]]; then
+      IFS='|' read -r failed waiting advisory <<<"$summary"
+      [[ -z $failed ]] || die "CI is not green on #$pr ($failed): https://github.com/$REPO/pull/$pr"
+      if [[ -z $waiting ]]; then
+        [[ -z $advisory ]] || note "#$pr: advisory check failed ($advisory), not blocking"
+        note "#$pr is green"
+        return
+      fi
+    fi
     sleep 20
   done
-  [[ -z $pending ]] || die "checks of #$pr still running after 40 minutes ($pending)"
-  failed=$(checks_in "$pr" fail)$(checks_in "$pr" cancel)
-  [[ -z $failed ]] || die "CI is not green on #$pr ($failed): $(gh pr view "$pr" -R "$REPO" --json url --jq .url)"
-  advisory=$(gh pr checks "$pr" -R "$REPO" --json name,bucket \
-    --jq "[.[] | select((.name | IN(${ADVISORY_CHECKS}[])) and .bucket == \"fail\") | .name] | join(\", \")" 2>/dev/null || true)
-  [[ -n $advisory ]] && note "#$pr: advisory check failed ($advisory), not blocking; it needs an Anthropic secret on the repo"
-  note "#$pr is green"
+  die "#$pr is not green after 40 minutes (waiting for: $waiting): https://github.com/$REPO/pull/$pr"
+}
+
+# own_pr <branch> <state>: "number STATE" of the newest PR from that branch of this repo; a fork's branch does not count.
+own_pr() {
+  gh pr list -R "$REPO" --head "$1" --state "$2" --json number,state,isCrossRepository \
+    --jq 'map(select(.isCrossRepository | not)) | .[0] | select(.) | "\(.number) \(.state)"'
+}
+
+# rebase_and_check <branch>: rebase it on origin/main in a throwaway worktree, after checking that the remote branch has
+# no commits the local one lacks (they would be overwritten by the push). Sets REMOTE_SHA for the push's lease.
+REMOTE_SHA=""
+rebase_and_check() {
+  local branch=$1 extra kept
+  git rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "local branch $branch is missing"
+  run git fetch -q origin
+  REMOTE_SHA=$(git rev-parse -q --verify "refs/remotes/origin/$branch" || true)
+  if [[ -n $REMOTE_SHA ]]; then
+    extra=$(git cherry "$branch" "$REMOTE_SHA" origin/main | sed -n 's/^+ //p')
+    [[ -z $extra ]] || die "origin/$branch has commits your local branch lacks: ${extra//$'\n'/ }; bring them in first"
+  fi
+  new_worktree "$branch"
+  if ! ( cd "$WT" && run git rebase -q origin/main ); then
+    kept=$WT; WT=""  # keep it: the rebase to finish is in there
+    die "$branch does not rebase cleanly; resolve it in $kept, run git rebase --continue there, then: git worktree remove $kept"
+  fi
 }
 
 # Approve the workflow runs a first-time contributor's PR is waiting on ("action_required"), but only those for the
@@ -131,10 +162,6 @@ stage_on() {  # true when this stage should run (honours --from)
 say "preflight"
 gh auth status -h github.com >/dev/null 2>&1 || die "gh is not logged in: gh auth login"
 [[ " ${STAGES[*]} " == *" ${FROM:-prs} "* ]] || die "unknown stage '$FROM'; one of: ${STAGES[*]}"
-for spec in "${OWN_BRANCHES[@]}" "$RELEASE_BRANCH||"; do
-  b=${spec%%|*}
-  git rev-parse -q --verify "refs/heads/$b" >/dev/null || die "local branch $b is missing"
-done
 run git fetch -q origin
 note "repo $REPO, version $VERSION$( ((DRY)) && echo ', DRY RUN')"
 
@@ -149,7 +176,7 @@ if stage_on prs; then
     head=$(gh pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid)
     [[ $head == "$sha" ]] || die "#$pr moved since review ($sha -> $head): read the new commits, then update REVIEWED_PRS"
     approve_fork_runs "$pr" "$sha"
-    wait_green "$pr"
+    wait_green "$pr" "$sha"
     run gh pr merge "$pr" -R "$REPO" --squash --match-head-commit "$sha"
   done
 fi
@@ -180,12 +207,10 @@ if stage_on branches; then
   say "push, test and merge the agent's branches"
   for spec in "${OWN_BRANCHES[@]}"; do
     IFS='|' read -r branch issue title <<<"$spec"
-    existing=$(gh pr list -R "$REPO" --head "$branch" --state all --json number,state --jq '.[0] | select(.) | "\(.number) \(.state)"')
+    existing=$(own_pr "$branch" all)
     if [[ $existing == *MERGED ]]; then note "$branch already merged (#${existing% *})"; continue; fi
-    run git fetch -q origin
-    new_worktree "$branch"
-    ( cd "$WT" && run git rebase -q origin/main ) || die "$branch does not rebase cleanly on origin/main; resolve it in $WT"
-    run git push -q --force-with-lease -u origin "$branch"
+    rebase_and_check "$branch"
+    run git push -q --force-with-lease="$branch:$REMOTE_SHA" -u origin "$branch"
     if [[ -z $existing ]]; then
       body=$(git log -1 --format=%b "$branch" | sed '/^Co-Authored-By:/d')
       run gh pr create -R "$REPO" --base main --head "$branch" --title "$title (#$issue)" \
@@ -196,11 +221,12 @@ Closes #$issue
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
     fi
     ((DRY)) && { note "(dry run) would wait for and merge the PR of $branch"; continue; }
-    pr=$(gh pr list -R "$REPO" --head "$branch" --state open --json number --jq '.[0].number')
+    pr=$(own_pr "$branch" open); pr=${pr% *}
     [[ -n $pr ]] || die "no open PR for $branch"
-    wait_green "$pr"
+    sha=$(git rev-parse "$branch")
+    wait_green "$pr" "$sha"
     cleanup  # gh deletes the local branch after the merge, which git refuses while a worktree has it checked out
-    run gh pr merge "$pr" -R "$REPO" --squash --delete-branch --match-head-commit "$(git rev-parse "$branch")"
+    run gh pr merge "$pr" -R "$REPO" --squash --delete-branch --match-head-commit "$sha"
   done
 fi
 
@@ -210,11 +236,10 @@ if stage_on release; then
   if gh release view "v$VERSION" -R "$REPO" >/dev/null 2>&1; then
     note "v$VERSION is already released"
   else
-    existing=$(gh pr list -R "$REPO" --head "$RELEASE_BRANCH" --state all --json number,state --jq '.[0] | select(.) | "\(.number) \(.state)"')
+    existing=$(own_pr "$RELEASE_BRANCH" all)
+    pr=${existing% *}
     if [[ $existing != *MERGED ]]; then
-      run git fetch -q origin
-      new_worktree "$RELEASE_BRANCH"
-      ( cd "$WT" && run git rebase -q origin/main ) || die "$RELEASE_BRANCH does not rebase cleanly; resolve it in $WT"
+      rebase_and_check "$RELEASE_BRANCH"
       today=$(date +%Y-%m-%d)
       if grep -q "^## \[$VERSION\] - Unreleased" "$WT/CHANGELOG.md"; then  # dated already on an earlier run: leave it
         ((DRY)) && note "(dry run) would date the $VERSION section $today and add the contributed changes" || \
@@ -248,7 +273,7 @@ open(path, "w", encoding="utf-8").write(text[:start] + section + text[end:])
 PY
         ( cd "$WT" && run git add CHANGELOG.md && run git commit -q -m "Release $VERSION: date the changelog, list the contributed changes" )
       fi
-      run git push -q --force-with-lease -u origin "$RELEASE_BRANCH"
+      run git push -q --force-with-lease="$RELEASE_BRANCH:$REMOTE_SHA" -u origin "$RELEASE_BRANCH"
       if [[ -z $existing ]]; then
         run gh pr create -R "$REPO" --base main --head "$RELEASE_BRANCH" --title "Release $VERSION" \
           --body "Dates the $VERSION section of CHANGELOG.md and lists the contributed changes (#43, #44, #120). Also adds \`ops/ship-$VERSION.sh\`, the script that merged the PRs of this release.
@@ -256,18 +281,24 @@ PY
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       fi
       if ((!DRY)); then
-        pr=$(gh pr list -R "$REPO" --head "$RELEASE_BRANCH" --state open --json number --jq '.[0].number')
+        pr=$(own_pr "$RELEASE_BRANCH" open); pr=${pr% *}
         [[ -n $pr ]] || die "no open PR for $RELEASE_BRANCH"
-        wait_green "$pr"
+        sha=$(git rev-parse "$RELEASE_BRANCH")
+        wait_green "$pr" "$sha"
         cleanup
-        run gh pr merge "$pr" -R "$REPO" --squash --delete-branch --match-head-commit "$(git rev-parse "$RELEASE_BRANCH")"
+        run gh pr merge "$pr" -R "$REPO" --squash --delete-branch --match-head-commit "$sha"
       fi
     fi
     run git fetch -q origin
+    target=origin/main  # dry run only; a real run tags the release PR's merge commit, whatever landed on main since
+    if ((!DRY)); then
+      target=$(gh pr view "$pr" -R "$REPO" --json mergeCommit --jq '.mergeCommit.oid // empty')
+      [[ -n $target ]] || die "#$pr has no merge commit yet; run again with --from release"
+    fi
     notes=$(mktemp "${TMPDIR:-/tmp}/devtoli-notes.XXXXXX")
-    git show origin/main:CHANGELOG.md | awk -v v="## [$VERSION]" 'index($0, v) == 1 {on = 1; next} on && /^## \[/ {exit} on' > "$notes"
-    ((DRY)) || [[ -s $notes ]] || die "could not find the $VERSION section in CHANGELOG.md on origin/main"
-    run gh release create "v$VERSION" -R "$REPO" --target main --title "devtoli $VERSION" --notes-file "$notes"
+    git show "$target:CHANGELOG.md" | awk -v v="## [$VERSION]" 'index($0, v) == 1 {on = 1; next} on && /^## \[/ {exit} on' > "$notes"
+    ((DRY)) || [[ -s $notes ]] || die "could not find the $VERSION section in CHANGELOG.md at $target"
+    run gh release create "v$VERSION" -R "$REPO" --target "$target" --title "devtoli $VERSION" --notes-file "$notes"
     rm -f "$notes"
   fi
 fi
