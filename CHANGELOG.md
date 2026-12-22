@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- Every GitHub Action in the workflows and the repo templates is pinned to a full commit SHA (the version stays as a comment), so a moved tag cannot change the code that runs with the pipeline's secrets; Dependabot still proposes updates (#105).
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

@@ -451,3 +451,15 @@ def test_agent_sh_runs_from_a_trusted_copy_against_another_checkout(agent_repo, 
     raw = tmp_path / "elsewhere" / "raw.json"       # the workflows keep Claude's full output out of the uploaded folder
     assert agent_repo("triage", "99", AGENT_WORKDIR=str(work), AGENT_OUT=str(tmp_path / "out2" / "result.json"), AGENT_RAW=str(raw)).returncode == 0
     assert raw.exists() and [f.name for f in (tmp_path / "out2").iterdir()] == ["result.json"]
+
+
+def test_every_action_is_pinned_to_a_commit_sha():
+    # a version tag is movable: whoever can move it changes the code that runs
+    # with the pipeline's secrets. every action is pinned to the full commit
+    # SHA its tag pointed at (the version stays as a comment for dependabot)
+    for base in (ROOT, TEMPLATES):
+        for path in sorted((base / WF).glob("*.yml")):
+            for ref in re.findall(r"^\s*(?:-\s+)?uses:\s*(\S+)", path.read_text(), re.M):
+                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), (
+                    f"{path}: {ref} is not pinned to a full commit SHA"
+                )
