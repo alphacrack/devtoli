@@ -81,6 +81,36 @@ result event ──► run.status / cost / turns / session_id
 
 Without `GITHUB_TOKEN` (or with `DEVTOLI_DEMO=1`) the same routes run on a demo GitHub, a demo runner that replays a canned transcript, and a demo workspace, so the whole UI can be exercised with no tokens.
 
+### Services and supervisor topology
+
+```mermaid
+flowchart LR
+  browser[Browser] -- "HTTP / SSE (8080)" --> gw[gateway<br/>gateway.py (:8080)]
+  sup[devtolid<br>supervisor.py] -. "inherits :8080 fd" .-> gw
+  sup -. "spawns & health-checks" .-> core[core<br>DEVTOLI_ROLE=core]
+  sup -. "spawns & drains" .-> jobs[jobs<br>DEVTOLI_ROLE=jobs]
+  sup -. "spawns & drains" .-> voice[voice<br>DEVTOLI_ROLE=voice]
+  sup -- "writes" to --> state[(state.json)]
+  gw -. "reads active urls" .-> state
+  gw -- "reads, SSE, chat history" --> core
+  gw -- "runs, onboard, tasks, chat" --> jobs
+  gw -- "/api/voice.*" --> voice
+  core -- "reads / prunes" --> db[(SQLite<br>devtoli.db)]
+  jobs -- "writes runs & events" --> db
+  jobs -- "clone, worktrees, diff" --> ws[workspace<br>~/devtoli/repos]
+  jobs -- "spawns claude -p" --> claude[Claude Code PI]
+  jobs -- "GitHub REST & gh CLI" --> gh[(GitHub)]
+  voice -- "STT & TTS" --> speech[whisper.cpp / say]
+```
+
+| Service / Process | What goes through it |
+| |--- |
+| `devtolid` (`supervisor.py`) | Owns the `:8080` listening socket, spawns `core`, `jobs`, `voice` on localhost ports and passes the socket fd to `gateway`, writes `run/state.json`, runs blue/green rollouts with drain, and restarts crashed workers. |
+| `gateway` (`gateway.py`) | Serves the dashboard files (`/`, `/s/<hash>/`, `/static/`), answers `/api/gateway`, and proxies `/api/*` to the active instance listed in `state.json`. |
+| `core` (`DEVTOLI_ROLE=core`) | Handles reads and streams (`GET /api/repos`, `GET /api/runs`, SSE `/api/runs/{id}/events`, `/api/chat/(events|history)`, `/api/inbox`, `/api/overview`, `/api/health`, `/api/memory`) and runs background pruning and health checks. |
+| `jobs` (`DEVTOLI_ROLE=jobs`) | Handles everything that spawns a process or mutates repos: `POST /api/runs`, `stop`, `message`, `pr`, `DELETE /api/runs/{id}`, `POST /api/repos/.../onboard`, `POST /api/tasks`, and `POST /api/chat`. Manages the workspace, `claude -p` r�{+, and GitHub calls. |
+| `voice` (`DEVTOLI_ROLE=voice`) | Handles `/api/voice/*` for local speech-to-text (whisper.cpp + ffmpeg) and text-to-speech (macOS `say`). |
+
 ### Compared with other tools
 
 A dated survey of the agent cockpits and where devtoli sits among them is in [COMPARISON.md](COMPARISON.md).
